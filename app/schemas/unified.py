@@ -88,6 +88,7 @@ class UnifiedOrder(BaseModel):
     paid_amount: MoneyOut
     currency: str = "USD"
     items_summary: str = ""
+    is_cod: bool = False  # 货到付款标记（Shopee/TikTok 常见，拒收风险高）
 
     # 以下字段当前 orders 表尚未提供，先预留默认值，供后续扩表与适配器填充
     sku: str | None = None
