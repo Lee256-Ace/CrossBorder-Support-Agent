@@ -51,7 +51,7 @@ graph LR
 | Agent 编排 | `app/agents/`（仅空包） | LangGraph 状态机 | ⬜ |
 | RAG | `app/rag/`（未创建） | 入库 + 混合检索 | ⬜ |
 | 护栏 | `app/guardrails/`（未创建） | 正则 + Policy LLM | ⬜ |
-| Schema | `app/schemas/`（仅空包） | `UnifiedOrder` / `UnifiedMessage` | ⬜ |
+| Schema | [app/schemas/unified.py](../app/schemas/unified.py) | `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 统一模型 | ✅ |
 | 评估 | `evals/`（未创建） | Ragas 流水线 | ⬜ |
 | 前端 | `frontend/`（未创建） | Streamlit 仿真工作台 | ⬜ |
 
@@ -62,7 +62,7 @@ GET /api/orders/ORD-1001
   └─ FastAPI 依赖注入 get_db() → 创建 AsyncSession
        └─ select(Order).where(Order.order_id == order_id)
             └─ asyncpg → PostgreSQL
-                 └─ 命中返回 {order_id,status,amount}；未命中抛 404
+                 └─ 命中返回 UnifiedOrder 全量字段（金额字段为 paid_amount）；未命中抛 404
   └─ finally: await session.close()
 ```
 
@@ -97,7 +97,7 @@ GET /api/orders/ORD-1001
 | 方法 | 路径 | 说明 | 响应 |
 | :--- | :--- | :--- | :--- |
 | GET | `/api/health` | 健康检查 | `{"ok": true}` |
-| GET | `/api/orders/{order_id}` | 只读订单查询 | `{"order_id","status","amount"}`，不存在返回 404 |
+| GET | `/api/orders/{order_id}` | 只读订单查询（`response_model=UnifiedOrder`） | `UnifiedOrder` 全量字段，金额为 `paid_amount`（number），并排除 `customer_email_suffix`；不存在返回 404 |
 
 ### 3.1 规划中的接口
 

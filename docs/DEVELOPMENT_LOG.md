@@ -58,14 +58,14 @@
 
 ***
 
-## Day 1 - 2026-11-16 \~ 2026-11-17
+## Day 1 - 2026-11-27
 
 ### 1. 开发目标
 
 - 市场、行业分析，计划使用多个LLM模型（DeepSeek、KIMI、ChatGPT）完成需求分析编写项目大纲
 - 配置初始环境：安装docker、uv、git、
 - 创建GitHub仓库，命名为CorssBorder-Support-Agent 
-- 配置Docker-compose文件
+- 配置Docker-compose文件，启动PostgreSQL、Chroma、Redis服务
 - <br />
 
 ### 2. 完成内容
@@ -81,11 +81,11 @@
 
 ### 4. 遇到的问题
 
-**问题描述：Windows开发需要下载dockerdesktop 同时需要在本机安装Linux镜像环境，配置起来相对麻烦，害怕对本机已安装的软件起冲突。**
+**问题描述：Windows开发需要下载dockerdesktop 同时需要在本机安装Linux镜像环境，配置起来相对麻烦，害怕对本机已安装的软件起冲突。使用虚拟机VMware安装ubuntu24.4.3进行项目编程。**
 
-**原因分析： **
+**原因分析：**
 
-**解决方案：使用虚拟机VMware安装ubuntu24.4.3进行项目编程。**
+**解决方案：**
 
 ### 5. 今日学习总结
 

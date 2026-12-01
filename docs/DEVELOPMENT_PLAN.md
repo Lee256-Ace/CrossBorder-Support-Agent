@@ -57,7 +57,7 @@ graph LR
 - [ ] 补充接口单测（httpx AsyncClient + 测试库）
 - [ ] 修复 `init_db.py` 中 "MySQL" 错误文案
 
-**验收标准**：查询 `ORD-1001` 返回 `{"order_id","status","amount"}`；不存在返回 404。
+**验收标准**：查询 `ORD-1001` 返回 `UnifiedOrder` 全量字段（金额字段为 `paid_amount`，number 类型，不含 `customer_email_suffix`）；不存在返回 404。
 
 ---
 
@@ -65,7 +65,7 @@ graph LR
 
 目标：屏蔽 Amazon / Shopify / Shopee 的异构数据结构与权限差异。
 
-- [ ] `app/schemas/unified.py`：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent`（Pydantic v2）
+- [x] `app/schemas/unified.py`：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent`（Pydantic v2）
 - [ ] `app/adapters/base.py`：`BasePlatformAdapter` 抽象基类（`fetch_order` / `send_message` / `list_capabilities`）
 - [ ] `app/adapters/factory.py`：按平台标识返回适配器实例
 - [ ] `app/adapters/shopify.py`：真实沙盒 API（改地址 / 取消订单）
