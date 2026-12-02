@@ -19,7 +19,7 @@ graph LR
 
 | 阶段 | 主题 | 状态 |
 | :--- | :--- | :--- |
-| P0 | 基础设施与工程骨架 | ✅ 核心完成（待补 4 项） |
+| P0 | 基础设施与工程骨架 | ✅ 核心完成（待补 3 项） |
 | P1 | 订单查询 MVP | ✅ 核心完成（待补 3 项） |
 | P2 | 统一模型与平台适配器 | 🔶 进行中 |
 | P3 | LangGraph 多 Agent 编排 | ⬜ 未开始 |
@@ -32,7 +32,7 @@ graph LR
 
 ---
 
-## P0 · 基础设施与工程骨架 ✅（核心完成，4 项待补）
+## P0 · 基础设施与工程骨架 ✅（核心完成，3 项待补）
 
 - [x] `pyproject.toml` 依赖声明（FastAPI / SQLAlchemy / LangGraph / Chroma 等）
 - [x] `pydantic-settings` 统一配置，支持 `.env`
@@ -43,7 +43,7 @@ graph LR
 - [ ] Docker Compose 增加 Redis 服务 → **顺延至 P4**（会话窗口记忆）/ **P5**（令牌桶限流）
 - [ ] 引入 Alembic 迁移目录，替代 `create_all` → **顺延至 P2 收尾**（P2 扩表已产生手工 ALTER 痛点）
 - [ ] 统一日志（structlog 或 logging JSON 格式） → **顺延至 P3**（Agent 链路需要 trace）
-- [ ] 配置 `pytest-asyncio` 的 `asyncio_mode = auto` → **顺延至 P2 收尾**（当前已有 `tests/`）
+- [x] 配置 `pytest-asyncio` 的 `asyncio_mode = auto`（含 `asyncio_default_fixture_loop_scope`，已移除显式 marker；另配置 `pythonpath = ["."]` 使裸 `pytest` 可直接 import `app`）
 
 **验收标准**：`docker compose up -d` + `uvicorn` 启动后 `/api/health` 返回 200。
 

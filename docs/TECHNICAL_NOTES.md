@@ -100,7 +100,7 @@ ALTER TABLE orders
 ## 6. 待办 / 技术债
 
 - [ ] **引入 Alembic**：`orders` 扩列目前靠手工 `ALTER TABLE`，`create_all` 不会改已有表；换机器或多人协作时容易漏列，需迁移目录收敛
-- [ ] **配置 `pytest-asyncio`**：`pyproject.toml` 增加 `asyncio_mode = "auto"` 与 `asyncio_default_fixture_loop_scope`，消除每次测试的 DeprecationWarning，并可移除显式 `@pytest.mark.asyncio`
+- [x] **配置 `pytest-asyncio`**（已完成）：`pyproject.toml` 设置了 `asyncio_mode = "auto"` 与 `asyncio_default_fixture_loop_scope = "function"`，测试中无需再写 `@pytest.mark.asyncio`
 - [ ] **`shopify.py` 接真实沙盒 API**：当前为 Mock，写操作方法（改地址 / 取消订单 / 发券）待 P3 工具层接入时补齐
 - [ ] **OpenAPI 仍暴露 `customer_email_suffix`**：`response_model_exclude` 只影响运行时响应，不影响 schema；待阶段 4 引入鉴权时拆分对外 DTO
 - [ ] **Mock 数据迁出代码**：三个适配器的 `_RAW_ORDERS` 目前内联在模块里，后续可移到 `data/` 或测试 fixture

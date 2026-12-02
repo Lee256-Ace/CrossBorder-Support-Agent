@@ -29,7 +29,6 @@ def test_all_platforms_registered():
     assert registered_platforms() == {Platform.AMAZON, Platform.SHOPIFY, Platform.SHOPEE}
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("platform, order_id", CASES)
 async def test_fetch_order_returns_unified_order(platform, order_id):
     """每个平台都能把原始数据转换成统一订单。"""
@@ -41,7 +40,6 @@ async def test_fetch_order_returns_unified_order(platform, order_id):
     assert order.paid_amount > 0
 
 
-@pytest.mark.asyncio
 async def test_field_structure_is_identical_across_platforms():
     """P2 验收标准：三种平台返回的字段集合完全一致。"""
     orders = [await get_adapter(p).fetch_order(oid) for p, oid in CASES]
@@ -66,7 +64,6 @@ def test_write_capabilities_isolated_by_platform():
     assert shopee.list_capabilities() == {Capability.TRACK_SHIPMENT}
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "platform, order_id, expected_status, expected_fulfillment, expected_tax, expected_cod",
     [
@@ -89,7 +86,6 @@ async def test_platform_specific_field_mapping(
         assert order.tax_mode == expected_tax
 
 
-@pytest.mark.asyncio
 async def test_money_precision_from_float_source():
     """Shopee 原始金额是 float，转换后必须精确为 Decimal(str(v))。"""
     order = await get_adapter(Platform.SHOPEE).fetch_order("SPE-77301")
@@ -97,14 +93,12 @@ async def test_money_precision_from_float_source():
     assert str(order.paid_amount) == "159.0"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("platform, _", CASES)
 async def test_fetch_unknown_order_returns_none(platform, _):
     """订单不存在时返回 None，由上层决定是否映射为 404。"""
     assert await get_adapter(platform).fetch_order("NOT-EXIST") is None
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("platform, order_id", CASES)
 async def test_send_message_returns_platform_message_id(platform, order_id):
     message_id = await get_adapter(platform).send_message(order_id, "hello")

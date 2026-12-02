@@ -28,3 +28,11 @@ dependencies = [
 
 [dependency-groups]
 dev = []
+
+[tool.pytest.ini_options]
+# 自动识别 async def 测试函数，无需逐个添加 @pytest.mark.asyncio
+asyncio_mode = "auto"
+# 显式声明 fixture 事件循环作用域，避免 pytest-asyncio 的未来行为变更告警
+asyncio_default_fixture_loop_scope = "function"
+# 将项目根目录加入 sys.path，使直接运行 pytest 也能 import app
+pythonpath = ["."]
