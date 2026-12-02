@@ -191,6 +191,8 @@
 - \[x] 新增三个 Mock 适配器：Amazon（只读，无写操作）、Shopify（全量能力）、Shopee（COD 标记）
 - \[x] `orders` 表新增 `sku` / `tracking_no` / `fulfillment_type` / `tax_mode`
 - \[x] 新增 `tests/test_adapters.py`，19 个用例全部通过
+- \[x] 配置 `pytest-asyncio` auto 模式与 `pythonpath`，移除显式 marker 并消除告警
+- \[x] 新增 `tests/test_orders_api.py`，7 个接口用例（真实 PostgreSQL + 事务回滚）
 - \[x] 将 LLM 切换为百炼 Qwen：`qwen3.8-omni-flash` + DashScope 兼容端点，端到端验证通过
 
 ### 3. 涉及的代码模块
@@ -232,15 +234,15 @@
 
 ### 6. 当前项目进度
 
-- 已完成：阶段 0 基线加固；阶段 1 统一模型与响应契约；P2 适配器基类 / 工厂 / 三个 Mock / 表扩展 / 契约单测
-- 进行中：P2 收尾（Shopify 真实沙盒待定）
+- 已完成：阶段 0 基线加固；阶段 1 统一模型与响应契约；P2 适配器基类 / 工厂 / 三个 Mock / 表扩展 / 契约单测 / 接口单测 / pytest 配置
+- 进行中：P2 收尾（Shopify 真实沙盒待定、Alembic 待定）
 - 未开始：P3 LangGraph 编排、P4 RAG、P5 护栏与 HITL、P6 评估、P7 前端
 
 ### 7. 明日开发计划
 
-- \[ ] 配置 `pytest-asyncio` 的 `asyncio_mode = auto`，消除测试告警
 - \[ ] 进入 P3：`app/agents/state.py` 定义 `AgentState`，`graph.py` 搭建 StateGraph 骨架
 - \[ ] 视情况引入 Alembic，替代手工 `ALTER TABLE`
+- \[ ] 更新 README 与实现对齐（当前 README 仍是目标架构描述）
 
 ### 8. 今日 Git 提交记录
 

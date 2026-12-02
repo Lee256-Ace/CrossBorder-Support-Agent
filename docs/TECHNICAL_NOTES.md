@@ -37,6 +37,9 @@ ALTER TABLE orders
   ADD COLUMN IF NOT EXISTS tax_mode VARCHAR(8);
 ```
 
+- `orders.created_at` 是 `TIMESTAMP WITHOUT TIME ZONE`，写入时必须用 **naive datetime**（或依赖 `server_default`），传带时区的 `datetime` 会报 `can't subtract offset-naive and offset-aware datetimes`
+- 接口测试策略：每个测试创建独立 engine（`NullPool`）避免 pytest-asyncio 函数级事件循环与连接池跨 loop 冲突；外层事务 + 统一 `rollback`，不污染开发数据
+
 ### 3.2 模型 / 业务逻辑
 
 - `app/schemas/unified.py` 是全局唯一契约：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent`
@@ -85,6 +88,9 @@ curl http://127.0.0.1:8000/api/orders/ORD-1001
 
 # 只跑适配器契约测试（19 个用例）
 .venv/bin/python -m pytest tests/test_adapters.py -v
+
+# 只跑订单接口测试（7 个用例，需要 PostgreSQL 运行中）
+.venv/bin/python -m pytest tests/test_orders_api.py -v
 
 # 已有库补列（新增字段后执行一次）
 docker exec crossborder-postgres psql -U app -d crossborder -c "

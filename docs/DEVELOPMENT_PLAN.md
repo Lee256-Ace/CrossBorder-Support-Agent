@@ -20,7 +20,7 @@ graph LR
 | 阶段 | 主题 | 状态 |
 | :--- | :--- | :--- |
 | P0 | 基础设施与工程骨架 | ✅ 核心完成（待补 3 项） |
-| P1 | 订单查询 MVP | ✅ 核心完成（待补 3 项） |
+| P1 | 订单查询 MVP | ✅ 核心完成（待补 2 项） |
 | P2 | 统一模型与平台适配器 | 🔶 进行中 |
 | P3 | LangGraph 多 Agent 编排 | ⬜ 未开始 |
 | P4 | Agentic RAG | ⬜ 未开始 |
@@ -49,15 +49,15 @@ graph LR
 
 ---
 
-## P1 · 订单查询 MVP ✅（核心完成，3 项待补）
+## P1 · 订单查询 MVP ✅（核心完成，2 项待补）
 
 - [x] `Order` 模型（order_id / platform / status / paid_amount 等）
 - [x] `GET /api/orders/{order_id}` 只读接口
 - [x] `init_db.py` 建表 + 种子数据
 - [x] 修复 `init_db.py` 中 "MySQL" 错误文案（随 `39652cd` 完成）
+- [x] 补充接口单测（`tests/test_orders_api.py`，httpx AsyncClient + 真实 PostgreSQL 事务回滚，7 用例）
 - [ ] 增加分页列表接口 `GET /api/orders` → **非阻塞增量，按需排期**
 - [ ] 统一错误响应结构（`code` / `message` / `trace_id`） → **顺延至 P3**（需与 trace_id 日志体系一并落地）
-- [ ] 补充接口单测（httpx AsyncClient + 测试库） → **顺延至 P2 收尾**（当前仅有适配器层测试）
 
 **验收标准**：查询 `ORD-1001` 返回 `UnifiedOrder` 全量字段（金额字段为 `paid_amount`，number 类型，不含 `customer_email_suffix`）；不存在返回 404。
 
