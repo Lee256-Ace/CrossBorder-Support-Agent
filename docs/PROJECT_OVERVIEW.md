@@ -41,20 +41,23 @@
 
 ## 4. 当前项目状态
 
-**阶段：MVP-0（基础设施与订单查询骨架）**
+**阶段：MVP-1（统一模型与平台适配器层）**
 
 已具备：
 
 - FastAPI 异步应用入口与健康检查；
 - PostgreSQL 异步连接（SQLAlchemy 2.x + asyncpg）；
-- `Order` 数据模型与建表 / 种子数据脚本；
-- 只读订单查询接口 `GET /api/orders/{order_id}`；
+- `Order` 数据模型与建表 / 种子数据脚本（含 `sku` / `tracking_no` / `fulfillment_type` / `tax_mode`）；
+- 只读订单查询接口 `GET /api/orders/{order_id}`，统一响应模型 `UnifiedOrder`；
+- `app/schemas/unified.py`：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 跨平台统一模型；
+- `app/adapters/`：适配器基类 + 工厂 + Amazon / Shopify / Shopee 三个 Mock（按平台隔离能力，Amazon 无写操作）；
+- `tests/test_adapters.py`：19 个适配器契约用例；
 - Docker Compose 编排 PostgreSQL 与 Chroma；
 - langchain-openai（OpenAI 兼容接口）的 LLM 客户端，惰性初始化（`get_llm()`）。
 
 尚未实现（规划中）：
 
-- 平台适配器层（`app/adapters/`）
+- 平台适配器真实沙盒 API（当前为 Mock）
 - LangGraph 状态机与各 Agent 节点
 - Agentic RAG 管道与知识库入库脚本
 - 合规护栏规则引擎
@@ -80,7 +83,8 @@
 | LLM 客户端 | `langchain-openai`（OpenAI 兼容接口） |
 | 配置 | pydantic-settings + `.env` |
 | 容器化 | Docker Compose |
-| 测试 | pytest + pytest-asyncio |
+| 测试 | pytest + pytest-asyncio（`tests/test_adapters.py`，19 用例） |
+| 数据校验 | Pydantic v2（统一模型 + `StrEnum` 枚举约束） |
 
 ### 5.2 规划中（README 目标架构）
 
@@ -105,6 +109,7 @@ uv sync
 docker compose up -d
 
 # 3. 建表并写入种子订单（ORD-1001）
+#    注意：若数据库已存在且缺少新增列，需先执行 TECHNICAL_NOTES.md 3.1 节的 ALTER TABLE
 python init_db.py
 
 # 4. 启动 API
@@ -113,6 +118,9 @@ uvicorn app.main:app --reload --port 8000
 # 5. 验证
 curl http://127.0.0.1:8000/api/health
 curl http://127.0.0.1:8000/api/orders/ORD-1001
+
+# 6. 运行测试
+uv run pytest
 ```
 
 环境变量（`.env`，完整清单见根目录 [.env.example](../.env.example)，字段定义见 [config.py](../app/core/config.py)）：

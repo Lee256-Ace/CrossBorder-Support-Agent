@@ -4,7 +4,7 @@
 
 ---
 
-## 1. 当前已实现架构（MVP-0）
+## 1. 当前已实现架构（MVP-1：统一模型 + 适配器层）
 
 ```mermaid
 graph LR
@@ -36,6 +36,8 @@ graph LR
     Core -.未接入.-> CH
 ```
 
+> 上图为 HTTP 主链路（订单查询）。适配器层 `app/adapters/`（基类 + 工厂 + 三个 Mock）已实现，但**尚未接入订单路由**，目前作为 P3 Agent 工具层的依赖独立存在。
+
 ### 1.1 分层职责
 
 | 层 | 目录 / 文件 | 职责 | 状态 |
@@ -47,7 +49,7 @@ graph LR
 | LLM 客户端 | [app/core/llm.py](../app/core/llm.py) | OpenAI 兼容 ChatModel，`temperature=0` | ✅ |
 | 数据模型 | [app/models/order.py](../app/models/order.py) | SQLAlchemy 2.x `Mapped` 风格 ORM | ✅ |
 | 初始化脚本 | [init_db.py](../init_db.py) | 建表 + 插入种子订单 | ✅ |
-| 平台适配器 | `app/adapters/`（未创建） | 屏蔽异构平台差异 | ⬜ |
+| 平台适配器 | [app/adapters/](../app/adapters/)（base / factory / Amazon·Shopify·Shopee Mock） | 屏蔽异构平台差异、按平台隔离能力 | ✅ |
 | Agent 编排 | `app/agents/`（仅空包） | LangGraph 状态机 | ⬜ |
 | RAG | `app/rag/`（未创建） | 入库 + 混合检索 | ⬜ |
 | 护栏 | `app/guardrails/`（未创建） | 正则 + Policy LLM | ⬜ |
@@ -82,13 +84,17 @@ GET /api/orders/ORD-1001
 | `paid_amount` | numeric(10,2) | | 实付金额 |
 | `currency` | varchar(8) | default `USD` | 币种 |
 | `items_summary` | varchar(255) | | 商品摘要 |
+| `sku` | varchar(64) | nullable | 商品 SKU，RAG 检索隔离依据 |
+| `tracking_no` | varchar(64) | nullable | 物流单号 |
+| `fulfillment_type` | varchar(16) | nullable | `fba` / `fbm` / `merchant` |
+| `tax_mode` | varchar(8) | nullable | `ddp`（包税）/ `ddu`（买家到付） |
 | `created_at` | datetime | server_default `now()` | 创建时间 |
 
 ### 2.2 规划补充
 
-- `sku` / `tracking_no` / `fulfillment_type`（FBA/FBM）/ `tax_mode`（DDP/DDU）
-- 物流轨迹子表 `shipment_events`
+- 物流轨迹子表 `shipment_events`（当前仅存在于统一模型，未落库）
 - 会话表 `conversations` / `messages`（或交给 LangGraph Checkpointer）
+- 迁移方式：新库由 `init_db.py` 的 `create_all` 建全；**已有库需手工 `ALTER TABLE`**，长期应引入 Alembic
 
 ---
 
@@ -212,7 +218,8 @@ PDF → PyMuPDF 解析 → 父子分块（子 256 / 父 1024）
 
 1. **向量库选型**：README 写 Qdrant，代码用 Chroma，需统一。
 2. **Python 版本**：README 写 3.11+，`pyproject.toml` 要求 ≥3.12。
-3. **`init_db.py` 打印 "MySQL"**，实际为 PostgreSQL，需修正文案。
-4. **`orders` 表缺 SKU/物流字段**，RAG 隔离与轨迹查询无法支撑，需扩表。
+3. ~~`init_db.py` 打印 "MySQL"~~ —— 已修正为 PostgreSQL。
+4. ~~`orders` 表缺 SKU/物流字段~~ —— 已扩展 `sku` / `tracking_no` / `fulfillment_type` / `tax_mode`（**已有库需手工 ALTER**）。
 5. **`docker-compose.yml.bak`** 为残留文件，确认后删除。
-6. **未接入 Alembic**：依赖已装，但无 `alembic/` 迁移目录，后续需引入。
+6. **未接入 Alembic**：依赖已装，但无 `alembic/` 迁移目录；当前加列靠手工 SQL，后续需引入。
+7. **`shopify.py` 仍为 Mock**：真实沙盒 API 与写操作方法（改地址 / 取消订单）待 P3 工具层接入时补齐。

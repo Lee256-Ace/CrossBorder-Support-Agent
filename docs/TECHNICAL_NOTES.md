@@ -25,15 +25,32 @@
 
 ### 3.1 数据库
 
-- 
+- ORM 为 SQLAlchemy 2.x 异步（asyncpg + `AsyncSession`），依赖注入入口 `app/core/database.py::get_db`
+- **`Base.metadata.create_all` 只创建缺失的表，不会修改已有表**。给已存在的库加列必须手工 `ALTER TABLE`
+- 本次 `orders` 扩列所用 SQL（幂等，可重复执行）：
+
+```sql
+ALTER TABLE orders
+  ADD COLUMN IF NOT EXISTS sku VARCHAR(64),
+  ADD COLUMN IF NOT EXISTS tracking_no VARCHAR(64),
+  ADD COLUMN IF NOT EXISTS fulfillment_type VARCHAR(16),
+  ADD COLUMN IF NOT EXISTS tax_mode VARCHAR(8);
+```
 
 ### 3.2 模型 / 业务逻辑
 
-- 
+- `app/schemas/unified.py` 是全局唯一契约：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent`
+- 金额用 `Decimal` 计算，`PlainSerializer` 序列化为 number，避免浮点误差且不破坏 API 契约
+- 平台 / 状态 / 履约 / 关税均用 `StrEnum`；适配器负责把平台私有值映射进枚举，**未映射的值直接抛 `AdapterError`**，不猜默认值
+- Shopify 状态是双字段合成：`cancelled_at` > `fulfillment_status` > `financial_status`
+- 适配器契约：`BasePlatformAdapter` 三个抽象方法 + `Capability` 能力集合；`factory` 在**注册期**校验子类与 `platform` 声明一致
+- 适配器能力决定 AI 权限：Amazon 不含任何写操作能力，从底层杜绝越权
 
 ### 3.3 外部服务 / LLM
 
-- 
+- 使用阿里云百炼的 OpenAI 兼容端点：`https://dashscope.aliyuncs.com/compatible-mode/v1`
+- 当前模型 `qwen3.8-omni-flash`；实测 `qwen3.8-flash`、`qwen3.8-max` 同样可用
+- 客户端通过 `get_llm()` 惰性创建并 `lru_cache` 复用，未配置 Key 时不影响服务启动
 
 ---
 
@@ -43,6 +60,7 @@
 | :--- | :--- | :--- |
 | `import app.core.llm` 抛 `openai.OpenAIError: Missing credentials`，导致服务在未配置 LLM Key 时无法启动 | `llm.py` 在模块顶层实例化 `ChatOpenAI`，底层 openai 客户端构造时立即校验 `api_key`；`LLM_API_KEY` 默认值为空 | 改为 `@lru_cache` 装饰的 `get_llm()` 惰性工厂，构造前判空并抛中文 `RuntimeError`，使服务可在无 Key 时正常启动 |
 | `import chromadb` 报 `undefined symbol: sqlite3_deserialize`；进一步发现连标准库 `import sqlite3` 本身都失败 | 系统 `libsqlite3` 过旧，缺少该符号（需 SQLite 3.23+），环境无 sudo 无法 `apt` 升级；chromadb 顶层 `import sqlite3` 连带失败 | `uv add pysqlite3-binary`（自带 SQLite 3.51.1），新增 `app/core/_sqlite_compat.py` 把 `sys.modules["sqlite3"]` 指向它，并在 `app/__init__.py` 最顶部触发 |
+| Amazon 适配器 `TaxMode("DDP")` 抛 `ValueError` | 统一枚举值为小写 `ddp`/`ddu`，而 SP-API 原始数据是大写 `DDP`，大小写约定不一致 | 适配器转换前统一 `.lower()`；所有平台字段都应在 adapter 内做归一化，不要在枚举层放宽 |
 
 ---
 
@@ -62,17 +80,30 @@ docker compose up -d
 curl http://127.0.0.1:8000/api/health
 curl http://127.0.0.1:8000/api/orders/ORD-1001
 
-# 运行测试（测试用例待补充）
+# 运行全部测试
 .venv/bin/python -m pytest
+
+# 只跑适配器契约测试（19 个用例）
+.venv/bin/python -m pytest tests/test_adapters.py -v
+
+# 已有库补列（新增字段后执行一次）
+docker exec crossborder-postgres psql -U app -d crossborder -c "
+ALTER TABLE orders
+  ADD COLUMN IF NOT EXISTS sku VARCHAR(64),
+  ADD COLUMN IF NOT EXISTS tracking_no VARCHAR(64),
+  ADD COLUMN IF NOT EXISTS fulfillment_type VARCHAR(16),
+  ADD COLUMN IF NOT EXISTS tax_mode VARCHAR(8);"
 ```
 
 ---
 
 ## 6. 待办 / 技术债
 
-- [ ] 
-- [ ] 
-- [ ] 
+- [ ] **引入 Alembic**：`orders` 扩列目前靠手工 `ALTER TABLE`，`create_all` 不会改已有表；换机器或多人协作时容易漏列，需迁移目录收敛
+- [ ] **配置 `pytest-asyncio`**：`pyproject.toml` 增加 `asyncio_mode = "auto"` 与 `asyncio_default_fixture_loop_scope`，消除每次测试的 DeprecationWarning，并可移除显式 `@pytest.mark.asyncio`
+- [ ] **`shopify.py` 接真实沙盒 API**：当前为 Mock，写操作方法（改地址 / 取消订单 / 发券）待 P3 工具层接入时补齐
+- [ ] **OpenAPI 仍暴露 `customer_email_suffix`**：`response_model_exclude` 只影响运行时响应，不影响 schema；待阶段 4 引入鉴权时拆分对外 DTO
+- [ ] **Mock 数据迁出代码**：三个适配器的 `_RAW_ORDERS` 目前内联在模块里，后续可移到 `data/` 或测试 fixture
 
 ---
 

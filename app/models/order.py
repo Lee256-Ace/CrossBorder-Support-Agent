@@ -14,4 +14,13 @@ class Order(Base):
     paid_amount: Mapped[float] = mapped_column(Numeric(10, 2))
     currency: Mapped[str] = mapped_column(String(8), default="USD")
     items_summary: Mapped[str] = mapped_column(String(255))
+
+    # 平台适配器产出的统一字段（取值合法性由 schemas.unified 的枚举校验）
+    sku: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    tracking_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # fba / fbm / merchant
+    fulfillment_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # ddp / ddu
+    tax_mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

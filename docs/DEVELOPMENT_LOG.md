@@ -170,3 +170,79 @@
 
 - Commit：当前目录尚未初始化 git 仓库，暂无提交
 - 备注：本次改动文件为 `app/core/llm.py`、`.env.example`、`app/core/_sqlite_compat.py`、`app/__init__.py`、`pyproject.toml`、`uv.lock`
+
+***
+
+## Day 3 - 2026-12-01 ~ 2026-12-02
+
+### 1. 开发目标
+
+- 阶段 1：定义跨平台统一数据模型，并让订单接口使用统一响应契约
+- P2：实现平台适配器基类、工厂与 Amazon / Shopify / Shopee 三个 Mock
+- 扩展 `orders` 表，把适配器产出的字段落库
+- 把临时验证脚本固化为 pytest 用例
+
+### 2. 完成内容
+
+- \[x] 新增 `app/schemas/unified.py`：`Platform` / `OrderStatus` / `FulfillmentType` / `TaxMode` / `MessageRole` 枚举，以及 `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent`
+- \[x] `orders` 路由接入 `response_model=UnifiedOrder`，`amount` 更名为 `paid_amount`，并排除 `customer_email_suffix`
+- \[x] 新增 `app/adapters/base.py`：抽象基类 + `Capability` 能力枚举 + `AdapterError`
+- \[x] 新增 `app/adapters/factory.py`：注册表 + 注册期校验 + 未知平台异常
+- \[x] 新增三个 Mock 适配器：Amazon（只读，无写操作）、Shopify（全量能力）、Shopee（COD 标记）
+- \[x] `orders` 表新增 `sku` / `tracking_no` / `fulfillment_type` / `tax_mode`
+- \[x] 新增 `tests/test_adapters.py`，19 个用例全部通过
+- \[x] 将 LLM 切换为百炼 Qwen：`qwen3.8-omni-flash` + DashScope 兼容端点，端到端验证通过
+
+### 3. 涉及的代码模块
+
+- 文件：`app/schemas/unified.py`（新增）、`app/routers/orders.py`、`app/adapters/*`（6 个新增）、`app/models/order.py`、`tests/test_adapters.py`（新增）、`.env`
+- 修改内容：
+  - `unified.py`：统一模型 + 枚举约束；金额 `Decimal` 计算、序列化为 number；新增 `is_cod`
+  - `orders.py`：统一响应模型，排除身份核验字段
+  - `adapters/base.py`：三方法契约；`capabilities` 决定平台权限
+  - `adapters/factory.py`：`Platform -> 适配器类` 注册表，注册期校验声明一致性
+  - `adapters/*_mock.py` / `shopify.py`：平台原始字段 → 统一模型，状态显式映射
+  - `models/order.py`：4 个可空列
+
+### 4. 遇到的问题
+
+**问题描述 1：** Amazon 适配器转换时抛 `ValueError: 'DDP' is not a valid TaxMode`。
+
+**原因分析：** 统一枚举定义的是小写 `ddp`/`ddu`，而 SP-API 原始数据是大写 `DDP`，平台约定与统一模型不一致。
+
+**解决方案：** 在适配器内转换前统一 `.lower()`；确立原则——平台字段归一化只发生在适配器层，不通过放宽枚举来兼容。
+
+**问题描述 2：** 给已有库加列后，若只改模型不执行 SQL，接口读取会报列不存在。
+
+**原因分析：** `Base.metadata.create_all` 只创建缺失的表，不会 `ALTER` 已存在的表。
+
+**解决方案：** 对现有开发库执行幂等 `ADD COLUMN IF NOT EXISTS`；新库仍由 `init_db.py` 自动建全。已记入技术债，长期用 Alembic 收敛。
+
+**问题描述 3：** 清理无用常量时误删了 `class ShopifyAdapter` 声明，文件结构被破坏。
+
+**原因分析：** 编辑时替换范围包含了类声明行，且仅凭「替换成功」的提示就继续推进。
+
+**解决方案：** 立即读取文件确认结构并恢复，随后用 `compileall` + 全量测试复验。结论：每次编辑后必须回读或跑校验，不能只看工具返回。
+
+### 5. 今日学习总结
+
+- 新学到的技术：Pydantic v2 `from_attributes` 直接校验 ORM；`StrEnum` 约束平台字段；`PlainSerializer` 控制 Decimal 的 JSON 输出；`ABC` + `@abstractmethod` 固化适配器契约
+- 理解的技术原理：`create_all` 不修改已有表，schema 变更必须走迁移；平台差异应全部收敛在适配器层，上层只面向统一模型；工厂在注册期校验可把错误提前到启动期
+- 仍然不理解的地方：Qdrant 与 Chroma 的取舍、LangGraph Checkpointer 的恢复语义，留到 P3/P4 前定稿
+
+### 6. 当前项目进度
+
+- 已完成：阶段 0 基线加固；阶段 1 统一模型与响应契约；P2 适配器基类 / 工厂 / 三个 Mock / 表扩展 / 契约单测
+- 进行中：P2 收尾（Shopify 真实沙盒待定）
+- 未开始：P3 LangGraph 编排、P4 RAG、P5 护栏与 HITL、P6 评估、P7 前端
+
+### 7. 明日开发计划
+
+- \[ ] 配置 `pytest-asyncio` 的 `asyncio_mode = auto`，消除测试告警
+- \[ ] 进入 P3：`app/agents/state.py` 定义 `AgentState`，`graph.py` 搭建 StateGraph 骨架
+- \[ ] 视情况引入 Alembic，替代手工 `ALTER TABLE`
+
+### 8. 今日 Git 提交记录
+
+- Commit：`9ddc758 feat: 统一订单数据模型与订单接口响应契约`、`8d7c45b feat: 平台适配器层（基类 / 工厂 / 三个 Mock）`
+- 备注：`orders` 表扩展、契约测试与文档同步尚未提交

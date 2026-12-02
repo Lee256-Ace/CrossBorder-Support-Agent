@@ -19,18 +19,20 @@ graph LR
 
 | 阶段 | 主题 | 状态 |
 | :--- | :--- | :--- |
-| P0 | 基础设施与工程骨架 | ✅ 已完成 |
-| P1 | 订单查询 MVP | ✅ 已完成（基础版） |
-| P2 | 统一模型与平台适配器 | ⬜ 未开始 |
+| P0 | 基础设施与工程骨架 | ✅ 核心完成（待补 4 项） |
+| P1 | 订单查询 MVP | ✅ 核心完成（待补 3 项） |
+| P2 | 统一模型与平台适配器 | 🔶 进行中 |
 | P3 | LangGraph 多 Agent 编排 | ⬜ 未开始 |
 | P4 | Agentic RAG | ⬜ 未开始 |
 | P5 | 合规护栏与 Human-in-the-loop | ⬜ 未开始 |
 | P6 | 评估与可观测 | ⬜ 未开始 |
 | P7 | 前端与部署 | ⬜ 未开始 |
 
+> 状态口径：✅ 表示该阶段**验收标准已达成**，不代表清单全部完成；未勾选项均为主动顺延，已标注归属阶段。
+
 ---
 
-## P0 · 基础设施与工程骨架 ✅
+## P0 · 基础设施与工程骨架 ✅（核心完成，4 项待补）
 
 - [x] `pyproject.toml` 依赖声明（FastAPI / SQLAlchemy / LangGraph / Chroma 等）
 - [x] `pydantic-settings` 统一配置，支持 `.env`
@@ -38,41 +40,45 @@ graph LR
 - [x] Docker Compose：PostgreSQL 16 + Chroma 1.5.9，数据卷持久化
 - [x] FastAPI 入口与 `/api/health`
 - [x] 补齐 `.env.example`
-- [ ] Docker Compose 增加 Redis 服务
-- [ ] 引入 Alembic 迁移目录，替代 `create_all`
-- [ ] 统一日志（structlog 或 logging JSON 格式）
-- [ ] 配置 `pytest-asyncio` 的 `asyncio_mode = auto`
+- [ ] Docker Compose 增加 Redis 服务 → **顺延至 P4**（会话窗口记忆）/ **P5**（令牌桶限流）
+- [ ] 引入 Alembic 迁移目录，替代 `create_all` → **顺延至 P2 收尾**（P2 扩表已产生手工 ALTER 痛点）
+- [ ] 统一日志（structlog 或 logging JSON 格式） → **顺延至 P3**（Agent 链路需要 trace）
+- [ ] 配置 `pytest-asyncio` 的 `asyncio_mode = auto` → **顺延至 P2 收尾**（当前已有 `tests/`）
 
 **验收标准**：`docker compose up -d` + `uvicorn` 启动后 `/api/health` 返回 200。
 
 ---
 
-## P1 · 订单查询 MVP ✅
+## P1 · 订单查询 MVP ✅（核心完成，3 项待补）
 
 - [x] `Order` 模型（order_id / platform / status / paid_amount 等）
 - [x] `GET /api/orders/{order_id}` 只读接口
 - [x] `init_db.py` 建表 + 种子数据
-- [ ] 增加分页列表接口 `GET /api/orders`
-- [ ] 统一错误响应结构（`code` / `message` / `trace_id`）
-- [ ] 补充接口单测（httpx AsyncClient + 测试库）
-- [ ] 修复 `init_db.py` 中 "MySQL" 错误文案
+- [x] 修复 `init_db.py` 中 "MySQL" 错误文案（随 `39652cd` 完成）
+- [ ] 增加分页列表接口 `GET /api/orders` → **非阻塞增量，按需排期**
+- [ ] 统一错误响应结构（`code` / `message` / `trace_id`） → **顺延至 P3**（需与 trace_id 日志体系一并落地）
+- [ ] 补充接口单测（httpx AsyncClient + 测试库） → **顺延至 P2 收尾**（当前仅有适配器层测试）
 
 **验收标准**：查询 `ORD-1001` 返回 `UnifiedOrder` 全量字段（金额字段为 `paid_amount`，number 类型，不含 `customer_email_suffix`）；不存在返回 404。
 
 ---
 
-## P2 · 统一模型与平台适配器 ⬜
+## P2 · 统一模型与平台适配器 🔶
 
 目标：屏蔽 Amazon / Shopify / Shopee 的异构数据结构与权限差异。
 
 - [x] `app/schemas/unified.py`：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent`（Pydantic v2）
-- [ ] `app/adapters/base.py`：`BasePlatformAdapter` 抽象基类（`fetch_order` / `send_message` / `list_capabilities`）
-- [ ] `app/adapters/factory.py`：按平台标识返回适配器实例
-- [ ] `app/adapters/shopify.py`：真实沙盒 API（改地址 / 取消订单）
-- [ ] `app/adapters/amazon_mock.py`：FBA/FBM 分支 + 限流模拟，无写操作
-- [ ] `app/adapters/shopee_mock.py`：COD 标记 + 多语种混合消息
-- [ ] `orders` 表扩展：`sku`、`tracking_no`、`fulfillment_type`、`tax_mode`
-- [ ] 适配器契约单测（同一 UnifiedOrder 结构断言）
+- [x] `app/adapters/base.py`：`BasePlatformAdapter` 抽象基类（`fetch_order` / `send_message` / `list_capabilities`）+ `Capability` 能力枚举
+- [x] `app/adapters/factory.py`：按平台标识返回适配器实例，注册期校验平台声明
+- [ ] `app/adapters/shopify.py`：真实沙盒 API（改地址 / 取消订单）——**当前为 Mock，写操作方法待 P3 工具层接入时补齐**
+- [x] `app/adapters/amazon_mock.py`：FBA/FBM 分支，无写操作
+- [x] `app/adapters/shopee_mock.py`：COD 标记 + 多语种混合消息
+- [x] `orders` 表扩展：`sku`、`tracking_no`、`fulfillment_type`、`tax_mode`
+- [x] 适配器契约单测（`tests/test_adapters.py`，19 个用例）
+
+**验收标准**：三种 mock 订单经 Factory 转换后字段结构完全一致。（已由 `test_field_structure_is_identical_across_platforms` 覆盖）
+
+> 技术债：`orders` 加列采用手工 `ALTER TABLE`（`create_all` 不会修改已有表），待引入 Alembic 后收敛，详见 TECHNICAL_NOTES.md 第 6 节。
 
 **验收标准**：三种 mock 订单经 Factory 转换后字段结构完全一致。
 
