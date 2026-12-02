@@ -37,7 +37,15 @@ ALTER TABLE orders
   ADD COLUMN IF NOT EXISTS tax_mode VARCHAR(8);
 ```
 
-- `orders.created_at` 是 `TIMESTAMP WITHOUT TIME ZONE`，写入时必须用 **naive datetime**（或依赖 `server_default`），传带时区的 `datetime` 会报 `can't subtract offset-naive and offset-aware datetimes`
+- 时间列统一使用 `DateTime(timezone=True)`（PostgreSQL `timestamptz`），存储 UTC 时刻；Python 侧写 `datetime.now(timezone.utc)`，**禁止 naive datetime**
+- 从旧的 `timestamp without time zone` 迁移（声明已有值为 UTC）：
+
+```sql
+ALTER TABLE orders
+  ALTER COLUMN created_at TYPE timestamptz
+  USING created_at AT TIME ZONE 'UTC';
+```
+
 - 接口测试策略：每个测试创建独立 engine（`NullPool`）避免 pytest-asyncio 函数级事件循环与连接池跨 loop 冲突；外层事务 + 统一 `rollback`，不污染开发数据
 
 ### 3.2 模型 / 业务逻辑
@@ -46,6 +54,7 @@ ALTER TABLE orders
 - 金额用 `Decimal` 计算，`PlainSerializer` 序列化为 number，避免浮点误差且不破坏 API 契约
 - 平台 / 状态 / 履约 / 关税均用 `StrEnum`；适配器负责把平台私有值映射进枚举，**未映射的值直接抛 `AdapterError`**，不猜默认值
 - Shopify 状态是双字段合成：`cancelled_at` > `fulfillment_status` > `financial_status`
+- 时间语义：**所有时间必须是 aware datetime**。业务 mock 数据用显式偏移表达本地时刻（深圳 `+08:00`、洛杉矶 `-08:00`）；真实平台返回 UTC（SP-API 为 `Z`）或 epoch（Shopee）时按原值转换。禁止 naive datetime，也禁止给本地时间机械补 `Z`
 - 适配器契约：`BasePlatformAdapter` 三个抽象方法 + `Capability` 能力集合；`factory` 在**注册期**校验子类与 `platform` 声明一致
 - 适配器能力决定 AI 权限：Amazon 不含任何写操作能力，从底层杜绝越权
 
@@ -64,6 +73,7 @@ ALTER TABLE orders
 | `import app.core.llm` 抛 `openai.OpenAIError: Missing credentials`，导致服务在未配置 LLM Key 时无法启动 | `llm.py` 在模块顶层实例化 `ChatOpenAI`，底层 openai 客户端构造时立即校验 `api_key`；`LLM_API_KEY` 默认值为空 | 改为 `@lru_cache` 装饰的 `get_llm()` 惰性工厂，构造前判空并抛中文 `RuntimeError`，使服务可在无 Key 时正常启动 |
 | `import chromadb` 报 `undefined symbol: sqlite3_deserialize`；进一步发现连标准库 `import sqlite3` 本身都失败 | 系统 `libsqlite3` 过旧，缺少该符号（需 SQLite 3.23+），环境无 sudo 无法 `apt` 升级；chromadb 顶层 `import sqlite3` 连带失败 | `uv add pysqlite3-binary`（自带 SQLite 3.51.1），新增 `app/core/_sqlite_compat.py` 把 `sys.modules["sqlite3"]` 指向它，并在 `app/__init__.py` 最顶部触发 |
 | Amazon 适配器 `TaxMode("DDP")` 抛 `ValueError` | 统一枚举值为小写 `ddp`/`ddu`，而 SP-API 原始数据是大写 `DDP`，大小写约定不一致 | 适配器转换前统一 `.lower()`；所有平台字段都应在 adapter 内做归一化，不要在枚举层放宽 |
+| 给轨迹时间机械补 `Z`（把「深圳 09:00 揽收」写成 `09:00:00Z`）后，该时刻实际变成深圳 17:00 | `Z` 表示 UTC，本地业务时间被错误地当成 UTC；根源是缺少「时间要表达本地时刻还是 UTC」的明确约定 | Mock 数据用**显式偏移**表达本地业务时间（`+08:00` / `-08:00`）；真实 API 返回值保持其原样（SP-API 为 UTC `Z`、Shopee 为 epoch）；两者都是 aware datetime，比较按绝对时刻 |
 
 ---
 

@@ -30,8 +30,10 @@ _RAW_ORDERS: dict[str, dict] = {
         "OrderItems": [{"SellerSKU": "SKU-CM200", "Title": "智能咖啡机"}],
         "CustomerEmailSuffix": "1234",
         "ShipmentEvents": [
-            {"event": "PickedUp", "city": "Shenzhen", "at": "2026-11-10T09:00:00"},
-            {"event": "CustomsHold", "city": "Los Angeles", "at": "2026-11-14T03:20:00"},
+            # 显式偏移表达本地业务时间：深圳上午 9 点揽收
+            {"event": "PickedUp", "city": "Shenzhen", "at": "2026-11-10T09:00:00+08:00"},
+            # 洛杉矶本地凌晨 3:20（PST，UTC-8）清关
+            {"event": "CustomsHold", "city": "Los Angeles", "at": "2026-11-14T03:20:00-08:00"},
         ],
     },
 }

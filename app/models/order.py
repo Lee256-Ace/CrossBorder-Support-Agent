@@ -23,4 +23,7 @@ class Order(Base):
     # ddp / ddu
     tax_mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    # 统一存 UTC 时刻（PostgreSQL timestamptz），避免多时区场景下的歧义
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

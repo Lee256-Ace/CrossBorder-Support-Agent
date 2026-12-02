@@ -26,7 +26,7 @@ _RAW_ORDERS: dict[str, dict] = {
         "buyer_username": "aisyah_92",
         "message": "Boleh COD? Kalau rosak saya nak refund",
         "logistics": [
-            {"status": "LOGISTICS_PICKUP_DONE", "city": "Kuala Lumpur", "update_time": "2026-11-20T08:30:00"}
+            {"status": "LOGISTICS_PICKUP_DONE", "city": "Kuala Lumpur", "update_time": "2026-11-20T08:30:00+08:00"}
         ],
     },
 }

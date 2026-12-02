@@ -10,6 +10,7 @@
 
 import httpx
 import pytest
+from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -67,6 +68,8 @@ async def test_get_seeded_order_returns_unified_order(client):
     assert payload["status"] == "delivered"
     assert payload["paid_amount"] == 99.99
     assert isinstance(payload["paid_amount"], float)  # 金额必须是 JSON number，不能是字符串
+    # 时间必须是带时区偏移的 ISO 字符串（UTC），避免前端按本地时区误解析
+    assert datetime.fromisoformat(payload["created_at"]).tzinfo is not None
 
 
 async def test_response_fields_match_unified_order(client):

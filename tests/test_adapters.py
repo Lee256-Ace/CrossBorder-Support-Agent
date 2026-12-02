@@ -4,6 +4,9 @@
 三种 mock 订单经 Factory 转换后，字段结构必须完全一致。
 """
 
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
 import pytest
 
 import app.adapters  # noqa: F401  导入即触发三个平台的注册
@@ -84,6 +87,33 @@ async def test_platform_specific_field_mapping(
         assert order.fulfillment_type == expected_fulfillment
     if expected_tax is not None:
         assert order.tax_mode == expected_tax
+
+
+async def test_shipment_event_timezones_preserve_business_intent():
+    """轨迹时间必须表达「本地业务时刻」，不能把本地时间误当成 UTC。
+
+    反例：给「深圳 09:00 揽收」补 Z，会让该时刻变成深圳 17:00。
+    """
+    order = await get_adapter(Platform.AMAZON).fetch_order("AMZ-1001")
+    pickup, customs = order.shipment_events
+
+    # 1) 所有轨迹时间必须带时区，不得是 naive datetime
+    assert pickup.occurred_at.tzinfo is not None
+    assert customs.occurred_at.tzinfo is not None
+
+    # 2) 换算回各自本地时区，应与业务叙事一致
+    shenzhen_local = pickup.occurred_at.astimezone(ZoneInfo("Asia/Shanghai"))
+    assert (shenzhen_local.hour, shenzhen_local.minute) == (9, 0)
+
+    la_local = customs.occurred_at.astimezone(ZoneInfo("America/Los_Angeles"))
+    assert (la_local.month, la_local.day, la_local.hour, la_local.minute) == (11, 14, 3, 20)
+
+    # 3) 不同时区写法指向同一绝对时刻时，比较必须相等
+    assert pickup.occurred_at == datetime(2026, 11, 10, 1, 0, tzinfo=timezone.utc)
+    assert customs.occurred_at == datetime(2026, 11, 14, 11, 20, tzinfo=timezone.utc)
+
+    # 4) 轨迹顺序必须正确
+    assert pickup.occurred_at < customs.occurred_at
 
 
 async def test_money_precision_from_float_source():

@@ -194,6 +194,7 @@
 - \[x] 配置 `pytest-asyncio` auto 模式与 `pythonpath`，移除显式 marker 并消除告警
 - \[x] 新增 `tests/test_orders_api.py`，7 个接口用例（真实 PostgreSQL + 事务回滚）
 - \[x] 将 LLM 切换为百炼 Qwen：`qwen3.8-omni-flash` + DashScope 兼容端点，端到端验证通过
+- \[x] 时间字段统一改为 `timestamptz`（UTC）；Mock 轨迹时间改用显式偏移表达本地业务时刻
 
 ### 3. 涉及的代码模块
 
@@ -225,6 +226,18 @@
 **原因分析：** 编辑时替换范围包含了类声明行，且仅凭「替换成功」的提示就继续推进。
 
 **解决方案：** 立即读取文件确认结构并恢复，随后用 `compileall` + 全量测试复验。结论：每次编辑后必须回读或跑校验，不能只看工具返回。
+
+**问题描述 4：** `orders.created_at` 建表时是 `timestamp without time zone`，测试写入带时区 datetime 时报 `can't subtract offset-naive and offset-aware datetimes`。
+
+**原因分析：** SQLAlchemy `DateTime` 默认映射为无时区类型。值本身恰好是 UTC（容器时区为 UTC），但 schema 无任何约束；跨境电商跨时区场景下，前端会把无偏移字符串按本地时区解析，物流时长计算也可能出错。
+
+**解决方案：** 模型改为 `DateTime(timezone=True)`；已有列执行 `ALTER ... TYPE timestamptz USING created_at AT TIME ZONE 'UTC'`；接口测试新增「`created_at` 必须带时区偏移」断言。（轨迹时间的处理见问题 5）
+
+**问题描述 5：** 复盘发现上一步「给轨迹时间补 `Z`」是错误修复——原本表达「深圳上午 9 点揽收」的数据被变成 UTC 9 点，换算回深圳是 17:00。
+
+**原因分析：** 只想着「让 Pydantic 能解析成 aware datetime」，没有先确定数据要表达「本地时刻」还是「UTC 时刻」；`Z` 与 `+08:00` 是不同时刻，不是同一种写法的两种形式。
+
+**解决方案：** Mock 数据改用显式偏移（深圳 `+08:00`、洛杉矶 `-08:00`、吉隆坡 `+08:00`）；新增测试断言「换算回本地时区后小时数符合业务叙事」「不同写法指向同一绝对时刻时相等」「轨迹先后顺序正确」。
 
 ### 5. 今日学习总结
 
