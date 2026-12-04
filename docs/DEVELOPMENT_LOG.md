@@ -392,3 +392,57 @@
 
 - \[ ] `Response Synthesizer`：多语言草稿生成
 - \[ ] 接入 `AsyncPostgresSaver`，验证挂起与恢复语义
+
+---
+
+## Day 5 - 2026-12-04（续 2）
+
+### 1. 今日完成内容
+
+- \[x] `Response Synthesizer`：业务分支统一出口，语种一致直接透传、不一致才改写、改写失败沿用草稿
+- \[x] PostgreSQL Checkpointer：`AsyncPostgresSaver` 启动建表，数据库不可用时降级为无状态
+- \[x] `/api/chat` 新增可选 `conversation_id`，同会话第二轮可复用已核验身份与历史
+- \[x] 新增 9 个测试（Synthesizer 6 / 多轮会话 2 / 降级 1），全量 `121 passed`
+
+### 2. 涉及文件
+
+- 新增：`app/agents/synthesizer.py`、`app/agents/checkpoint.py`、`tests/test_agent_synthesizer.py`、`tests/test_chat_checkpoint.py`、`tests/test_checkpoint.py`
+- 修改：`app/agents/graph.py`、`app/routers/chat.py`、`app/main.py`、`app/core/config.py`、`pyproject.toml`、`.env.example`、`tests/test_agent_graph.py`、`tests/test_chat_api.py`
+
+### 3. 遇到的问题
+
+**问题描述 1：** 导入 `psycopg` 时报 `no pq wrapper available`。
+
+**原因分析：** `langgraph-checkpoint-postgres` 默认安装纯 Python 版 psycopg，而运行环境没有 libpq。
+
+**解决方案：** 追加安装 `psycopg[binary]`，并把 `langgraph-checkpoint-postgres`、`psycopg[binary]` 写入 `pyproject.toml`。
+
+**问题描述 2：** Checkpointer 不能直接复用 `DATABASE_URL`。
+
+**原因分析：** SQLAlchemy 的 `postgresql+asyncpg://` 方言前缀 psycopg 不识别。
+
+**解决方案：** 新增可选 `CHECKPOINT_DB_URL`；留空时自动去掉 `+asyncpg` 推导，`.env.example` 同步说明。
+
+### 4. 设计取舍
+
+- Synthesizer 先做确定性语种判断，一致时零 LLM 调用，避免每轮多付一次模型成本；改写失败不阻塞已完成业务。
+- Checkpointer 初始化失败只记 warning，图降级为无状态，保证数据库抖动时单轮对话仍可用。
+- 续轮请求只传增量字段，并把 `is_verified` / `unified_order` 重置后重新加载与核验，避免复用陈旧授权。
+
+### 5. 验证
+
+- 全量测试：`121 passed`
+- 真实 HTTP（uvicorn + curl）：
+  - 第一轮：Shopify 物流咨询 + 正确后缀 → `is_verified=true`，返回 `conversation_id`
+  - 第二轮：同一 `conversation_id`、**不带后缀** → 仍 `is_verified=true`，历史正常延续
+- `psql \dt` 确认 `checkpoints` / `checkpoint_blobs` / `checkpoint_writes` / `checkpoint_migrations` 已创建
+
+### 6. 当前项目进度
+
+- P3 核心完成；仅剩 SSE / WebSocket 流式输出（可选）
+- 下一步：P4 Agentic RAG
+
+### 7. 后续优化
+
+- 对话历史未做窗口截断：长会话将持续累积消息，P4 引入 Redis / 裁剪策略
+- Shopee Mock 缺可核验身份字段，入口核验仍一律失败，待真实字段确定后补

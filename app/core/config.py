@@ -4,6 +4,8 @@ from pydantic import ConfigDict
 class Settings(BaseSettings):
     # 1. 数据库连接：已替换为 PostgreSQL (asyncpg 驱动)
     DATABASE_URL: str = "postgresql+asyncpg://app:app123@localhost:5432/crossborder"
+    # LangGraph Checkpointer 使用 psycopg，留空则由 DATABASE_URL 去掉 +asyncpg 推导
+    CHECKPOINT_DB_URL: str = ""
     
     # 2. Chroma 向量数据库
     CHROMA_HOST: str = "localhost"

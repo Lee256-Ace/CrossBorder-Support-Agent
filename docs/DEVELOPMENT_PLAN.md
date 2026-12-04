@@ -22,7 +22,7 @@ graph LR
 | P0 | 基础设施与工程骨架 | ✅ 核心完成（待补 3 项） |
 | P1 | 订单查询 MVP | ✅ 核心完成（待补 2 项） |
 | P2 | 统一模型与平台适配器 | ✅ 核心完成（真实沙盒待补） |
-| P3 | LangGraph 多 Agent 编排 | 🔶 进行中 |
+| P3 | LangGraph 多 Agent 编排 | ✅ 核心完成（SSE 可选） |
 | P4 | Agentic RAG | ⬜ 未开始 |
 | P5 | 合规护栏与 Human-in-the-loop | ⬜ 未开始 |
 | P6 | 评估与可观测 | ⬜ 未开始 |
@@ -97,17 +97,17 @@ graph LR
 
 ---
 
-## P3 · LangGraph 多 Agent 编排 🔶
+## P3 · LangGraph 多 Agent 编排 ✅
 
 - [x] `app/agents/state.py`：`AgentState` TypedDict（`messages` 用 `add_messages` 累加，其余整值覆盖）
 - [x] `app/agents/graph.py`：`StateGraph` 拓扑 + Router 条件边（RAG / 人工 / 兜底暂为占位节点）
 - [x] `Router Node`：语种识别 + 意图分类 + 风险打分（当前为关键词规则 + LLM 结构化输出，失败自动降级）
 - [x] `Order Action Node`：校验 `is_verified` → 按平台动态绑定工具 → 执行并回灌结果，工具轮次上限 3
 - [x] `app/agents/tools.py`：按平台注册 `StructuredTool`，写操作幂等键由工具层确定性生成
-- [ ] `Response Synthesizer`：多语言草稿生成（当前 Order 节点直接产出回复）
+- [x] `Response Synthesizer`：统一回复出口（语种一致透传，不一致时改写；失败沿用草稿）
 - [x] 订单加载 / 身份核验节点：`load_order` 按平台 + 订单号拉单，`verify_identity` 比对邮箱后缀，失败短路 END
 - [x] 图接入 HTTP 入口：`POST /api/chat`（platform / order_id / message / buyer_email_suffix）
-- [ ] PostgreSQL Checkpointer（`AsyncPostgresSaver`）
+- [x] PostgreSQL Checkpointer（`AsyncPostgresSaver`）：启动建表，数据库不可用时降级为无状态
 - [x] LLM 显式超时与重试：`LLM_TIMEOUT_SECONDS=15`、`LLM_MAX_RETRIES=1`
 - [ ] SSE / WebSocket 流式输出（可选）
 
@@ -120,6 +120,7 @@ graph LR
 - [x] 端到端复审：核心链路闭合（`load_order → verify_identity → router → order_agent`），失败路径直接短路
 - [x] 可请求：真实 uvicorn + `POST /api/chat` 走通成功与失败链路
 - [x] 状态字段生产者：P3 范围内齐全；`retrieved_docs` / `critique` 仍归 P4 / P5
+- [x] 多轮会话：同一 `conversation_id` 从检查点恢复，第二轮可不再传核验信息（真实 HTTP 已验证）
 
 ---
 

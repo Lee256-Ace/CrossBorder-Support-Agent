@@ -104,7 +104,7 @@ GET /api/orders/ORD-1001
 | :--- | :--- | :--- | :--- |
 | GET | `/api/health` | 健康检查 | `{"ok": true}` |
 | GET | `/api/orders/{order_id}` | 只读订单查询（`response_model=UnifiedOrder`） | `UnifiedOrder` 全量字段，金额为 `paid_amount`（number），并排除 `customer_email_suffix`；不存在返回 404 |
-| POST | `/api/chat` | 仿真对话入口：`platform` / `order_id` / `message` / `buyer_email_suffix` | `reply` / `order_id` / `intent` / `is_verified`；不返回订单快照与核验材料；未核验时 `intent=null` |
+| POST | `/api/chat` | 仿真对话入口：`platform` / `order_id` / `message` / `buyer_email_suffix` / `conversation_id`（可选，用于多轮） | `reply` / `conversation_id` / `order_id` / `intent` / `is_verified`；不返回订单快照与核验材料；未核验时 `intent=null` |
 
 ### 3.1 规划中的接口
 
@@ -226,4 +226,5 @@ PDF → PyMuPDF 解析 → 父子分块（子 256 / 父 1024）
 5. **`docker-compose.yml.bak`** 为残留文件，确认后删除。
 6. **未接入 Alembic**：依赖已装，但无 `alembic/` 迁移目录；当前加列靠手工 SQL，后续需引入。
 7. **`shopify.py` 写操作仍为 Mock**：改地址 / 取消订单 / 挽留评估 / 发券方法已实现，但返回 `simulated: true`，不触达真实平台；真实沙盒 API 待补。
-8. ~~Agent 图未接入 HTTP 入口~~ —— 已接入 `POST /api/chat`，并新增 `load_order` / `verify_identity` 节点与 LLM 超时配置；P3 剩余 `Response Synthesizer` 与 PostgreSQL Checkpointer。
+8. ~~Agent 图未接入 HTTP 入口~~ —— 已接入 `POST /api/chat`，并新增 `load_order` / `verify_identity` 节点与 LLM 超时配置；P3 的 `Response Synthesizer` 与 PostgreSQL Checkpointer 也已落地（数据库不可用时降级为无状态），仅剩 SSE/WebSocket 流式输出为可选增量。
+9. **对话历史未做窗口截断**：Checkpointer 会累积完整消息历史，长会话需在 P4 引入 Redis/裁剪策略。

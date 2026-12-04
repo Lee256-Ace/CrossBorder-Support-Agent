@@ -60,7 +60,9 @@ async def test_chat_success_returns_reply_and_metadata(client, monkeypatch):
     response = await client.post("/api/chat", json=_payload())
 
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    assert body.pop("conversation_id")  # 未传则由服务端生成
+    assert body == {
         "reply": "收货地址已更新。",
         "order_id": "SHP-9021",
         "intent": "address_change",
