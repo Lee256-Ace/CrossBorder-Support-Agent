@@ -1,10 +1,12 @@
 """Shopify 平台适配器（Mock）。
 
 独立站拥有较高 API 权限，因此能力清单包含改地址 / 取消订单 / 阶梯挽损算账 / 发券。
-当前阶段只实现读取与发消息，写操作的具体方法将在 P3 工具层接入时补齐。
+当前写操作以 Mock 实现（不会真改平台数据），用于验证 P3 工具层的权限隔离与幂等键链路；
+真实沙盒 API 待接入。
 """
 
 from decimal import Decimal
+from typing import Any
 
 from app.adapters.base import AdapterError, BasePlatformAdapter, Capability
 from app.adapters.factory import register_adapter
@@ -28,9 +30,17 @@ _RAW_ORDERS: dict[str, dict] = {
     },
 }
 
+# 已发货或已完结的订单不允许改地址 / 取消
+_TERMINAL_STATUSES = {
+    OrderStatus.SHIPPED,
+    OrderStatus.DELIVERED,
+    OrderStatus.CANCELLED,
+    OrderStatus.REFUNDED,
+}
+
 
 class ShopifyAdapter(BasePlatformAdapter):
-    """Shopify 适配器：独立站全量权限（当前实现只读 + 发消息）。"""
+    """Shopify 适配器：独立站全量权限（写操作为 Mock）。"""
 
     platform = Platform.SHOPIFY
 
@@ -53,6 +63,86 @@ class ShopifyAdapter(BasePlatformAdapter):
         if order_id not in _RAW_ORDERS:
             raise AdapterError(f"Shopify 订单不存在: {order_id}")
         return f"shp-msg-{order_id}"
+
+    async def update_shipping_address(
+        self, order_id: str, new_address: str, idempotency_key: str
+    ) -> dict[str, Any]:
+        """修改收货地址（Mock）。已发货 / 已完结订单直接拒绝。"""
+        order = await self.fetch_order(order_id)
+        if order is None:
+            raise AdapterError(f"Shopify 订单不存在: {order_id}")
+        if order.status in _TERMINAL_STATUSES:
+            return {
+                "ok": False,
+                "simulated": True,
+                "operation": "update_shipping_address",
+                "order_id": order_id,
+                "reason": f"订单状态 {order.status.value} 不允许修改地址",
+                "idempotency_key": idempotency_key,
+            }
+        return {
+            "ok": True,
+            "simulated": True,
+            "operation": "update_shipping_address",
+            "order_id": order_id,
+            "new_address": new_address,
+            "idempotency_key": idempotency_key,
+        }
+
+    async def cancel_order(
+        self, order_id: str, reason: str, idempotency_key: str
+    ) -> dict[str, Any]:
+        """取消订单（Mock）。已发货 / 已完结订单直接拒绝。"""
+        order = await self.fetch_order(order_id)
+        if order is None:
+            raise AdapterError(f"Shopify 订单不存在: {order_id}")
+        if order.status in _TERMINAL_STATUSES:
+            return {
+                "ok": False,
+                "simulated": True,
+                "operation": "cancel_order",
+                "order_id": order_id,
+                "reason": f"订单状态 {order.status.value} 不允许取消",
+                "idempotency_key": idempotency_key,
+            }
+        return {
+            "ok": True,
+            "simulated": True,
+            "operation": "cancel_order",
+            "order_id": order_id,
+            "reason": reason,
+            "idempotency_key": idempotency_key,
+        }
+
+    async def evaluate_return_retention(self, order_id: str) -> dict[str, Any]:
+        """评估退货挽留方案（Mock，只读）：给出退款额与建议优惠额。"""
+        order = await self.fetch_order(order_id)
+        if order is None:
+            raise AdapterError(f"Shopify 订单不存在: {order_id}")
+        offer = (order.paid_amount * Decimal("0.20")).quantize(Decimal("0.01"))
+        return {
+            "ok": True,
+            "order_id": order_id,
+            "refund_amount": float(order.paid_amount),
+            "retention_offer": float(offer),
+            "suggestion": "offer_20_percent_discount",
+        }
+
+    async def issue_discount_code(
+        self, order_id: str, percent: int, idempotency_key: str
+    ) -> dict[str, Any]:
+        """发放折扣码（Mock）。真实实现需调用 Shopify Discount API。"""
+        if await self.fetch_order(order_id) is None:
+            raise AdapterError(f"Shopify 订单不存在: {order_id}")
+        return {
+            "ok": True,
+            "simulated": True,
+            "operation": "issue_discount_code",
+            "order_id": order_id,
+            "code": f"SAVE{percent}-{order_id}",
+            "percent": percent,
+            "idempotency_key": idempotency_key,
+        }
 
     @staticmethod
     def _to_unified(raw: dict) -> UnifiedOrder:

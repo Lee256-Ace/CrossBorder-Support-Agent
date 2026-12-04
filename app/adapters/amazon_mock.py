@@ -7,6 +7,7 @@
 """
 
 from decimal import Decimal
+from typing import Any
 
 from app.adapters.base import AdapterError, BasePlatformAdapter, Capability
 from app.adapters.factory import register_adapter
@@ -67,6 +68,25 @@ class AmazonMockAdapter(BasePlatformAdapter):
             raise AdapterError(f"Amazon 订单不存在: {order_id}")
         # 真实场景下 Amazon 站内信禁止外部链接与联系方式，此处由护栏层负责拦截
         return f"amz-msg-{order_id}"
+
+    async def generate_vat_invoice(
+        self, order_id: str, idempotency_key: str
+    ) -> dict[str, Any]:
+        """生成 VAT 发票（Mock）。
+
+        真实实现应调用 Amazon 发票服务；当前返回确定性发票号，
+        用于验证「只读 + 开票」能力隔离与幂等键透传链路。
+        """
+        if order_id not in _RAW_ORDERS:
+            raise AdapterError(f"Amazon 订单不存在: {order_id}")
+        return {
+            "ok": True,
+            "simulated": True,
+            "operation": "generate_vat_invoice",
+            "order_id": order_id,
+            "invoice_no": f"VAT-{order_id}-{idempotency_key[-8:]}",
+            "idempotency_key": idempotency_key,
+        }
 
     @staticmethod
     def _to_unified(raw: dict) -> UnifiedOrder:
