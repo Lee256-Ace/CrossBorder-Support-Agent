@@ -33,6 +33,16 @@ def _router_uses_rules(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _stub_verify_identity(monkeypatch):
+    """路由测试跳过真实核验，核验逻辑由 tests/test_agent_entry.py 覆盖。"""
+
+    def stub(state):
+        return {"is_verified": True}
+
+    monkeypatch.setattr(graph_module, "verify_identity_node", stub)
+
+
+@pytest.fixture(autouse=True)
 def _stub_order_agent(monkeypatch):
     """图路由测试只关心分流，用桩节点替换真实 Order Agent。
 
@@ -47,10 +57,18 @@ def _stub_order_agent(monkeypatch):
     monkeypatch.setattr(graph_module, "order_agent_node", stub)
 
 
+_ORDER_IDS = {
+    Platform.AMAZON: "AMZ-1001",
+    Platform.SHOPIFY: "SHP-9021",
+    Platform.SHOPEE: "SPE-77301",
+}
+
+
 async def _run(text: str, platform: Platform = Platform.SHOPIFY):
     """用一条买家消息跑完整图，返回最终状态。"""
     initial = build_initial_state(
         platform=platform,
+        order_id=_ORDER_IDS[platform],
         messages=[HumanMessage(content=text)],
     )
     return await build_graph().ainvoke(initial)
@@ -112,8 +130,12 @@ async def test_each_invoke_is_independent():
     """图实例可复用，但两次调用之间不能串状态。"""
     graph = build_graph()
 
-    first = await graph.ainvoke(build_initial_state(platform=Platform.AMAZON))
-    second = await graph.ainvoke(build_initial_state(platform=Platform.AMAZON))
+    first = await graph.ainvoke(
+        build_initial_state(platform=Platform.AMAZON, order_id="AMZ-1001")
+    )
+    second = await graph.ainvoke(
+        build_initial_state(platform=Platform.AMAZON, order_id="AMZ-1001")
+    )
 
     assert len(first["messages"]) == 1
     assert len(second["messages"]) == 1

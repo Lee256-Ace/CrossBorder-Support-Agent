@@ -56,6 +56,7 @@ def _state(
         platform=platform,
         is_verified=verified,
         unified_order=order or _order(platform, "SHP-9021"),
+        buyer_email_suffix="alex",
         messages=[HumanMessage(content=text)],
     )
 

@@ -32,6 +32,18 @@ graph LR
 
 ---
 
+## 阶段收尾检查（所有阶段通用）
+
+每个阶段在标记 ✅ 或宣布完成前，必须逐项确认下列三条，并在该阶段小节内贴出勾选结果。任一条未通过，阶段状态只能标 🔶。
+
+- [ ] **端到端复审**：通读本阶段全部新增 / 改动代码，确认链路闭合、无悬空字段、无未接线模块
+- [ ] **可请求**：通过真实 HTTP 请求（而非仅进程内调用或单测）走通核心链路；无法走通则明确标注未达成
+- [ ] **状态字段生产者**：`unified_order`、`is_verified`、`language`、`retrieved_docs` 等每个状态字段，在图中都有明确负责写入的节点
+
+> 背景：测试全绿只证明「已实现的没有坏」，不证明「该有的都有了」。缺失的接线、悬空字段与未做入口不会让任何测试变红，只能靠本检查发现。
+
+---
+
 ## P0 · 基础设施与工程骨架 ✅（核心完成，3 项待补）
 
 - [x] `pyproject.toml` 依赖声明（FastAPI / SQLAlchemy / LangGraph / Chroma 等）
@@ -102,6 +114,12 @@ graph LR
 **验收标准**：输入 Shopify 改地址请求 → 图正确路由到 Order 节点并返回确认；Amazon 请求无法调用改单工具。
 
 > 现状：两条验收标准均已由 `tests/test_agent_order.py` 覆盖（`test_graph_wires_real_order_agent`、`test_amazon_binding_excludes_order_mutation_tools`），但链路目前只能从进程内调用，尚无 HTTP 入口。
+
+**收尾检查（P3 当前状态）**
+
+- [x] 端到端复审：已完成，问题已记录在 ARCHITECTURE 已知差距第 8 条
+- [ ] 可请求：尚无 HTTP 入口，未达成
+- [ ] 状态字段生产者：`unified_order` / `is_verified` 由调用方传入，图中无节点负责写入
 
 ---
 

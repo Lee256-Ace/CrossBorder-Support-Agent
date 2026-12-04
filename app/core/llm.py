@@ -34,4 +34,7 @@ def get_llm() -> ChatOpenAI:
         base_url=settings.LLM_BASE_URL,
         model=settings.LLM_MODEL,
         temperature=0,  # 温度设为0，让模型输出最稳定、客观，不乱发散
+        # 显式设置超时与重试：SDK 默认超时很长，模型卡住会把整张图一起拖死
+        timeout=settings.LLM_TIMEOUT_SECONDS,
+        max_retries=settings.LLM_MAX_RETRIES,
     )

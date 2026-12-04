@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     LLM_BASE_URL: str = "https://api.openai.com/v1"
     LLM_MODEL: str = "gpt-4o-mini"
+    # 单次请求超时（秒）：避免模型无响应时把整张图拖住
+    LLM_TIMEOUT_SECONDS: float = 15.0
+    # SDK 层重试次数：1 表示首次失败后再试一次
+    LLM_MAX_RETRIES: int = 1
     
     # 4. 安全密钥 (用于管理员登录)
     SECRET_KEY: str = "dev-secret-key-change-in-production"

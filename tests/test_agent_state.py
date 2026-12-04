@@ -46,6 +46,8 @@ def test_build_initial_state_defaults():
     state = build_initial_state(platform="shopify")
 
     assert state["platform"] == Platform.SHOPIFY
+    assert state["order_id"] is None
+    assert state["buyer_email_suffix"] is None
     assert state["is_verified"] is False
     assert state["messages"] == []
     assert state["unified_order"] is None
@@ -76,6 +78,34 @@ def test_build_initial_state_serializes_order_to_json_dict():
     assert snapshot["paid_amount"] == 89.9
     # 不抛异常即表示快照可被 JSON 序列化
     json.dumps(snapshot, ensure_ascii=False)
+
+
+def test_build_initial_state_carries_entry_identifiers():
+    """入口状态应保留待加载订单号与买家核验信息。"""
+    state = build_initial_state(
+        platform=Platform.SHOPIFY,
+        order_id="SHP-9021",
+        buyer_email_suffix="alex",
+    )
+
+    assert state["order_id"] == "SHP-9021"
+    assert state["buyer_email_suffix"] == "alex"
+
+
+def test_order_id_is_derived_from_unified_order():
+    """调用方已传订单快照时，不必重复传 order_id。"""
+    order = UnifiedOrder(
+        order_id="SHP-9021",
+        platform=Platform.SHOPIFY,
+        status=OrderStatus.UNFULFILLED,
+        paid_amount=Decimal("89.50"),
+        currency="USD",
+        items_summary="护眼台灯 * 1",
+    )
+
+    state = build_initial_state(platform=Platform.SHOPIFY, unified_order=order)
+
+    assert state["order_id"] == "SHP-9021"
 
 
 def test_build_initial_state_rejects_unknown_platform():

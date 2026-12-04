@@ -1,14 +1,15 @@
 """LangGraph 图装配入口。
 
-P3 第五步拓扑：
+P3 入口闭环拓扑：
 
-    START → router ─┬→ order_agent（真实节点）─┐
-                    ├→ rag_agent（占位）      ─┤
-                    ├→ human_review（占位）   ─┤→ END
-                    └→ fallback（占位）       ─┘
+    START → load_order ─┬→ verify_identity ─┬→ router ─┬→ order_agent（真实）─┐
+                        │                   │           ├→ rag_agent（占位）  ─┤
+                        │                   │           ├→ human_review（占位）┤→ END
+                        │                   │           └→ fallback（占位）   ─┘
+                        └→ END（加载失败）  └→ END（核验失败）
 
-Router 使用 app.agents.router；order_agent 已接入真实工具调用链路，
-其余分支仍为占位节点，待后续阶段替换。
+load_order 把 platform + order_id 转换成可信的 unified_order；
+verify_identity 校验买家身份；任一步失败都直接短路，不进入 Router。
 """
 
 from typing import Any
@@ -16,6 +17,7 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, StateGraph
 
+from app.agents.entry import load_order_node, verify_identity_node
 from app.agents.order_agent import order_agent_node
 from app.agents.router import router_node
 from app.agents.state import AgentState, Intent
@@ -24,6 +26,16 @@ from app.agents.state import AgentState, Intent
 RISK_THRESHOLD = 0.7
 
 _ROUTE_NODES = ("order_agent", "rag_agent", "human_review", "fallback")
+
+
+def route_after_load(state: AgentState) -> str:
+    """订单加载成功才进入身份核验，否则短路到 END。"""
+    return "verify_identity" if state.get("unified_order") else "abort"
+
+
+def route_after_verify(state: AgentState) -> str:
+    """身份核验通过才进入 Router，否则短路到 END。"""
+    return "proceed" if state.get("is_verified") else "abort"
 
 
 def route_after_router(state: AgentState) -> str:
@@ -55,16 +67,28 @@ def fallback_stub(state: AgentState) -> dict[str, Any]:
 
 
 def build_graph():
-    """组装并编译带 Router 条件边的状态图。"""
+    """组装并编译带入口加载与 Router 条件边的状态图。"""
     builder = StateGraph(AgentState)
 
+    builder.add_node("load_order", load_order_node)
+    builder.add_node("verify_identity", verify_identity_node)
     builder.add_node("router", router_node)
     builder.add_node("order_agent", order_agent_node)
     builder.add_node("rag_agent", rag_agent_stub)
     builder.add_node("human_review", human_review_stub)
     builder.add_node("fallback", fallback_stub)
 
-    builder.add_edge(START, "router")
+    builder.add_edge(START, "load_order")
+    builder.add_conditional_edges(
+        "load_order",
+        route_after_load,
+        {"verify_identity": "verify_identity", "abort": END},
+    )
+    builder.add_conditional_edges(
+        "verify_identity",
+        route_after_verify,
+        {"proceed": "router", "abort": END},
+    )
     builder.add_conditional_edges(
         "router",
         route_after_router,

@@ -41,6 +41,12 @@ class AgentState(TypedDict):
     # 当前平台，决定可用工具集合（写操作按平台物理隔离）
     platform: NotRequired[Platform]
 
+    # 待加载的订单号：图入口用它调用适配器拉取订单
+    order_id: NotRequired[str | None]
+
+    # 买家提供的核验信息（下单邮箱后 4 位），仅用于核验，不对外返回
+    buyer_email_suffix: NotRequired[str | None]
+
     # 买家身份是否已核验；未核验禁止执行任何写操作
     is_verified: NotRequired[bool]
 
@@ -66,13 +72,17 @@ class AgentState(TypedDict):
 def build_initial_state(
     *,
     platform: Platform | str,
+    order_id: str | None = None,
     unified_order: UnifiedOrder | dict[str, Any] | None = None,
+    buyer_email_suffix: str | None = None,
     is_verified: bool = False,
     messages: list[AnyMessage] | None = None,
 ) -> AgentState:
     """构造图入口的初始状态，并在系统边界做一次校验。
 
     - ``platform`` 允许传字符串（如 Webhook 原始值），统一转换为枚举；
+    - ``order_id`` 是待加载订单号；若已传 ``unified_order`` 而未显式给
+      ``order_id``，则从订单快照中补全；
     - ``unified_order`` 允许传 Pydantic 模型，统一转成 JSON 字典，
       既保证 Checkpointer 可序列化，也避免节点间传递可变模型实例。
     """
@@ -80,9 +90,14 @@ def build_initial_state(
     if isinstance(order, UnifiedOrder):
         order = order.model_dump(mode="json")
 
+    if order_id is None and isinstance(order, dict):
+        order_id = order.get("order_id")
+
     return {
         "messages": list(messages or []),
         "platform": Platform(platform),
+        "order_id": order_id,
+        "buyer_email_suffix": buyer_email_suffix,
         "is_verified": is_verified,
         "unified_order": order,
         "language": None,
