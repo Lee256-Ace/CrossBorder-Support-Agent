@@ -50,7 +50,7 @@ graph LR
 | 数据模型 | [app/models/order.py](../app/models/order.py) | SQLAlchemy 2.x `Mapped` 风格 ORM | ✅ |
 | 初始化脚本 | [init_db.py](../init_db.py) | 建表 + 插入种子订单 | ✅ |
 | 平台适配器 | [app/adapters/](../app/adapters/)（base / factory / Amazon·Shopify·Shopee Mock） | 屏蔽异构平台差异、按平台隔离能力 | ✅ |
-| Agent 编排 | `app/agents/`（仅空包） | LangGraph 状态机 | ⬜ |
+| Agent 编排 | [app/agents/](../app/agents/)（state / router / tools / order_agent / graph） | LangGraph 状态机：Router 条件边 + Order 节点动态工具，RAG / 人工 / 兜底为占位 | 🔶 |
 | RAG | `app/rag/`（未创建） | 入库 + 混合检索 | ⬜ |
 | 护栏 | `app/guardrails/`（未创建） | 正则 + Policy LLM | ⬜ |
 | Schema | [app/schemas/unified.py](../app/schemas/unified.py) | `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 统一模型 | ✅ |
@@ -222,4 +222,5 @@ PDF → PyMuPDF 解析 → 父子分块（子 256 / 父 1024）
 4. ~~`orders` 表缺 SKU/物流字段~~ —— 已扩展 `sku` / `tracking_no` / `fulfillment_type` / `tax_mode`（**已有库需手工 ALTER**）。
 5. **`docker-compose.yml.bak`** 为残留文件，确认后删除。
 6. **未接入 Alembic**：依赖已装，但无 `alembic/` 迁移目录；当前加列靠手工 SQL，后续需引入。
-7. **`shopify.py` 仍为 Mock**：真实沙盒 API 与写操作方法（改地址 / 取消订单）待 P3 工具层接入时补齐。
+7. **`shopify.py` 写操作仍为 Mock**：改地址 / 取消订单 / 挽留评估 / 发券方法已实现，但返回 `simulated: true`，不触达真实平台；真实沙盒 API 待补。
+8. **Agent 图未接入 HTTP 入口**：`build_graph()` 目前只能进程内调用（如测试）；`unified_order` 与 `is_verified` 仍由调用方传入，图内缺少订单加载与身份核验节点，Router 的 LLM 调用也未设显式超时。

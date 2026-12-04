@@ -21,8 +21,8 @@ graph LR
 | :--- | :--- | :--- |
 | P0 | 基础设施与工程骨架 | ✅ 核心完成（待补 3 项） |
 | P1 | 订单查询 MVP | ✅ 核心完成（待补 2 项） |
-| P2 | 统一模型与平台适配器 | 🔶 进行中 |
-| P3 | LangGraph 多 Agent 编排 | ⬜ 未开始 |
+| P2 | 统一模型与平台适配器 | ✅ 核心完成（真实沙盒待补） |
+| P3 | LangGraph 多 Agent 编排 | 🔶 进行中 |
 | P4 | Agentic RAG | ⬜ 未开始 |
 | P5 | 合规护栏与 Human-in-the-loop | ⬜ 未开始 |
 | P6 | 评估与可观测 | ⬜ 未开始 |
@@ -63,15 +63,16 @@ graph LR
 
 ---
 
-## P2 · 统一模型与平台适配器 🔶
+## P2 · 统一模型与平台适配器 ✅（核心完成，真实沙盒待补）
 
 目标：屏蔽 Amazon / Shopify / Shopee 的异构数据结构与权限差异。
 
 - [x] `app/schemas/unified.py`：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent`（Pydantic v2）
 - [x] `app/adapters/base.py`：`BasePlatformAdapter` 抽象基类（`fetch_order` / `send_message` / `list_capabilities`）+ `Capability` 能力枚举
 - [x] `app/adapters/factory.py`：按平台标识返回适配器实例，注册期校验平台声明
-- [ ] `app/adapters/shopify.py`：真实沙盒 API（改地址 / 取消订单）——**当前为 Mock，写操作方法待 P3 工具层接入时补齐**
-- [x] `app/adapters/amazon_mock.py`：FBA/FBM 分支，无写操作
+- [x] `app/adapters/shopify.py`：写操作方法（改地址 / 取消订单 / 挽留评估 / 发券）**Mock 实现**，已发货等终态订单拒绝修改
+- [ ] `app/adapters/shopify.py`：接真实沙盒 API 替换上述 Mock
+- [x] `app/adapters/amazon_mock.py`：FBA/FBM 分支，无改单能力；仅新增 `generate_vat_invoice`（Mock）
 - [x] `app/adapters/shopee_mock.py`：COD 标记 + 多语种混合消息
 - [x] `orders` 表扩展：`sku`、`tracking_no`、`fulfillment_type`、`tax_mode`
 - [x] 适配器契约单测（`tests/test_adapters.py`，19 个用例）
@@ -84,18 +85,23 @@ graph LR
 
 ---
 
-## P3 · LangGraph 多 Agent 编排 ⬜
+## P3 · LangGraph 多 Agent 编排 🔶
 
-- [ ] `app/agents/state.py`：`AgentState` TypedDict + Pydantic 校验
-- [ ] `app/agents/graph.py`：`StateGraph` 拓扑 + 条件边
-- [ ] `Router Node`：语种识别 + 意图分类 + 风险打分（轻量模型）
-- [ ] `Order Action Node`：校验 `is_verified` → 动态绑定工具
-- [ ] `Response Synthesizer`：多语言草稿生成
-- [ ] `app/agents/tools.py`：按平台注册 `StructuredTool`，写操作注入 `idempotency_key`
+- [x] `app/agents/state.py`：`AgentState` TypedDict（`messages` 用 `add_messages` 累加，其余整值覆盖）
+- [x] `app/agents/graph.py`：`StateGraph` 拓扑 + Router 条件边（RAG / 人工 / 兜底暂为占位节点）
+- [x] `Router Node`：语种识别 + 意图分类 + 风险打分（当前为关键词规则 + LLM 结构化输出，失败自动降级）
+- [x] `Order Action Node`：校验 `is_verified` → 按平台动态绑定工具 → 执行并回灌结果，工具轮次上限 3
+- [x] `app/agents/tools.py`：按平台注册 `StructuredTool`，写操作幂等键由工具层确定性生成
+- [ ] `Response Synthesizer`：多语言草稿生成（当前 Order 节点直接产出回复）
+- [ ] 订单加载 / 身份核验节点：目前 `unified_order` 与 `is_verified` 由调用方传入，图内尚未实现
+- [ ] 图接入 HTTP 入口（`POST /api/chat` 等）
 - [ ] PostgreSQL Checkpointer（`AsyncPostgresSaver`）
+- [ ] Router LLM 显式超时（当前依赖客户端默认值，异常时才降级到规则）
 - [ ] SSE / WebSocket 流式输出（可选）
 
 **验收标准**：输入 Shopify 改地址请求 → 图正确路由到 Order 节点并返回确认；Amazon 请求无法调用改单工具。
+
+> 现状：两条验收标准均已由 `tests/test_agent_order.py` 覆盖（`test_graph_wires_real_order_agent`、`test_amazon_binding_excludes_order_mutation_tools`），但链路目前只能从进程内调用，尚无 HTTP 入口。
 
 ---
 

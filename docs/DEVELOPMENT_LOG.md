@@ -261,3 +261,76 @@
 
 - Commit：`9ddc758 feat: 统一订单数据模型与订单接口响应契约`、`8d7c45b feat: 平台适配器层（基类 / 工厂 / 三个 Mock）`
 - 备注：`orders` 表扩展、契约测试与文档同步尚未提交
+
+***
+
+## Day 4 - 2026-12-04
+
+### 1. 开发目标
+
+- P3 第一批：把 Router / Order 节点 / 动态工具 / 条件边图跑通，全部可离线验证
+- 补齐适配器写操作方法（Mock），让工具层有真实可调用的能力
+- 保持「Amazon 无写操作」的权限隔离不被工具层绕过
+
+### 2. 完成内容
+
+- \[x] `app/agents/state.py`：`AgentState` + `Intent`；`messages` 用 `add_messages` 累加，其余字段整值覆盖
+- \[x] `app/agents/router.py`：语种识别（字符集规则）、意图分类（关键词 + 优先级）、风险打分（风险词累加），LLM 结构化输出失败时自动降级为规则
+- \[x] `app/agents/tools.py`：按 `Capability` 生成 `StructuredTool`；写操作幂等键由工具层按「操作 + 订单 + 参数」哈希生成，LLM 无法传入或篡改
+- \[x] `app/agents/order_agent.py`：未核验身份直接拦截；已核验则按平台绑定工具、执行工具调用并回灌结果，工具轮次上限 3 转人工
+- \[x] `app/agents/graph.py`：`START → router → 条件边 → END`，高风险优先转人工，RAG / 人工 / 兜底暂为占位节点
+- \[x] 适配器写操作 Mock：Shopify 改地址 / 取消 / 挽留评估 / 发券，Amazon 开票；终态订单拒绝修改
+- \[x] 新增 5 个测试文件（state / router / tools / order / graph），全量 88 个用例通过
+
+### 3. 涉及的代码模块
+
+- 文件：`app/agents/{state,router,tools,order_agent,graph}.py`（新增）、`app/adapters/{amazon_mock,shopify}.py`、`tests/test_agent_*.py`（5 个新增）
+- 修改内容：
+  - `state.py`：LangGraph 共享状态契约；`build_initial_state` 在入口把字符串平台转枚举、把 `UnifiedOrder` 转 JSON 字典，保证 Checkpointer 可序列化
+  - `router.py`：确定性规则与 LLM 双路径，规则作为降级兜底
+  - `tools.py`：工具的可见性完全来自 `adapter.list_capabilities()`，不在工具层另写权限判断
+  - `order_agent.py`：先校验身份再创建 LLM 客户端，未核验时连客户端都不构造
+  - `graph.py`：条件边策略集中在 `route_after_router`，便于单测
+
+### 4. 遇到的问题
+
+**问题描述 1：** `.venv/bin/python` 指向的 `/usr/bin/python3.12` 已不存在，`pytest` 直接报「没有那个文件或目录」。
+
+**原因分析：** 虚拟环境只登记了解释器路径的符号链接，宿主升级/清理 Python 后链接失效，但 `.venv` 目录本身看起来仍完好。
+
+**解决方案：** 用 `uv venv --clear --python 3.12 .venv` 重建，再按 `pyproject.toml` 依赖清单 `uv pip install` 重装。`.venv` 已被 gitignore，不影响仓库。
+
+**问题描述 2：** 图测试若直接走 Router 的 LLM 路径，会依赖网络、API Key 与模型稳定性，测试既慢又不可复现。
+
+**原因分析：** `router_node` 默认优先调用 LLM，只有异常时才降级；测试没有隔离这一层。
+
+**解决方案：** 图测试用 `monkeypatch` 把 `_classify_with_llm` 替换成规则分类，Order 节点用只实现 `bind_tools` / `ainvoke` 的假 LLM；这样路由断言与模型质量解耦，全量测试 5.5 秒完成。
+
+**问题描述 3：** 若把 `messages` 当作普通字段，节点返回新消息会覆盖历史，买家原话丢失。
+
+**原因分析：** LangGraph 的合并规则取决于字段是否有 reducer，普通字段是整值覆盖。
+
+**解决方案：** `messages` 声明为 `Annotated[list[AnyMessage], add_messages]`，节点只返回增量消息；并新增测试断言「节点返回后历史长度为 2 且首条仍是买家原话」。
+
+### 5. 今日学习总结
+
+- 新学到的技术：LangGraph `StateGraph` / `add_messages` reducer / 条件边；`StructuredTool.from_function`；`with_structured_output` 让 LLM 直接产出 Pydantic 决策对象
+- 理解的技术原理：权限隔离应做在「工具可见性」这一层，而不是靠提示词约束；幂等键必须在服务端确定性生成，模型只负责选择操作；状态字段必须可 JSON 序列化，否则接 Checkpointer 时会失败
+- 仍然不理解的地方：`AsyncPostgresSaver` 的中断恢复语义、条件边与 interrupt 的组合行为，留到接入 Checkpointer 时验证
+
+### 6. 当前项目进度
+
+- 已完成：P0 / P1 / P2 核心能力；P3 的 state / router / tools / order_agent / graph 与对应测试
+- 进行中：P3 剩余项（Response Synthesizer、订单加载与身份核验节点、HTTP 入口、Checkpointer、Router 超时）
+- 未开始：P4 RAG、P5 护栏与 HITL、P6 评估、P7 前端
+
+### 7. 明日开发计划
+
+- \[ ] 增加订单加载 / 身份核验节点，使图能自行补齐 `unified_order` 与 `is_verified`
+- \[ ] 接入 `POST /api/chat` 入口，从进程内调用升级为可请求链路
+- \[ ] 视情况接入 `AsyncPostgresSaver`，验证挂起与恢复语义
+
+### 8. 今日 Git 提交记录
+
+- Commit：`75d76b2 feat(adapters): 补齐 Shopify 写操作与 Amazon 开票 Mock`、`feat(agents): P3 Router / Order 节点与动态工具绑定`（本次提交）
+- 备注：本次只提交到本地，尚未 push；RAG / 人工 / 兜底仍为占位节点
