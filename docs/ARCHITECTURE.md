@@ -36,7 +36,7 @@ graph LR
     Core -.未接入.-> CH
 ```
 
-> 上图为 HTTP 主链路（订单查询）。适配器层 `app/adapters/`（基类 + 工厂 + 三个 Mock）已实现，但**尚未接入订单路由**，目前作为 P3 Agent 工具层的依赖独立存在。
+> 上图为 HTTP 主链路（订单查询）。适配器层 `app/adapters/`（基类 + 工厂 + 三个 Mock）已通过 `app/agents/tools.py` 接入 Agent 工具层；订单查询路由仍直接走 PostgreSQL。
 
 ### 1.1 分层职责
 
@@ -50,7 +50,7 @@ graph LR
 | 数据模型 | [app/models/order.py](../app/models/order.py) | SQLAlchemy 2.x `Mapped` 风格 ORM | ✅ |
 | 初始化脚本 | [init_db.py](../init_db.py) | 建表 + 插入种子订单 | ✅ |
 | 平台适配器 | [app/adapters/](../app/adapters/)（base / factory / Amazon·Shopify·Shopee Mock） | 屏蔽异构平台差异、按平台隔离能力 | ✅ |
-| Agent 编排 | [app/agents/](../app/agents/)（state / router / tools / order_agent / graph） | LangGraph 状态机：Router 条件边 + Order 节点动态工具，RAG / 人工 / 兜底为占位 | 🔶 |
+| Agent 编排 | [app/agents/](../app/agents/)（state / entry / router / tools / order_agent / graph） | LangGraph 状态机：订单加载 + 身份核验 + Router 条件边 + Order 节点动态工具；RAG / 人工 / 兜底为占位 | 🔶 |
 | RAG | `app/rag/`（未创建） | 入库 + 混合检索 | ⬜ |
 | 护栏 | `app/guardrails/`（未创建） | 正则 + Policy LLM | ⬜ |
 | Schema | [app/schemas/unified.py](../app/schemas/unified.py) | `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 统一模型 | ✅ |
@@ -104,13 +104,13 @@ GET /api/orders/ORD-1001
 | :--- | :--- | :--- | :--- |
 | GET | `/api/health` | 健康检查 | `{"ok": true}` |
 | GET | `/api/orders/{order_id}` | 只读订单查询（`response_model=UnifiedOrder`） | `UnifiedOrder` 全量字段，金额为 `paid_amount`（number），并排除 `customer_email_suffix`；不存在返回 404 |
+| POST | `/api/chat` | 仿真对话入口：`platform` / `order_id` / `message` / `buyer_email_suffix` | `reply` / `order_id` / `intent` / `is_verified`；不返回订单快照与核验材料；未核验时 `intent=null` |
 
 ### 3.1 规划中的接口
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
 | POST | `/api/webhooks/{platform}` | 接收平台消息回调，触发 Agent 图 |
-| POST | `/api/chat` | 仿真对话入口（供 Streamlit 调用） |
 | GET | `/api/approvals/pending` | 人工审批待办列表 |
 | POST | `/api/approvals/{thread_id}/resume` | `Command(resume=...)` 恢复挂起的图 |
 | POST | `/api/auth/login` | 管理员 JWT 登录（`SECRET_KEY` 已预留） |
@@ -162,14 +162,17 @@ graph TD
 ### 4.1 `AgentState` 关键字段
 
 ```
-messages: list            # 对话历史
-platform: str             # 当前平台
-is_verified: bool         # 买家身份核验
-unified_order: dict       # 标准化订单 + 物流清关上下文
-intent: str               # 意图标签
-risk_score: float         # 客诉风险分
-retrieved_docs: list      # 召回知识片段
-critique: str | None      # 护栏打回意见
+messages: list                 # 对话历史
+platform: str                  # 当前平台
+order_id: str | None           # 待加载订单号
+buyer_email_suffix: str | None # 买家核验信息（不对外返回）
+is_verified: bool              # 买家身份核验（verify_identity 写入）
+unified_order: dict            # 标准化订单 + 物流清关上下文（load_order 写入）
+language: str | None           # ISO 639-1 语种（Router 写入）
+intent: str                    # 意图标签（Router 写入）
+risk_score: float              # 客诉风险分（Router 写入）
+retrieved_docs: list           # 召回知识片段（P4）
+critique: str | None           # 护栏打回意见（P5）
 ```
 
 ### 4.2 动态工具绑定（按平台隔离权限）
@@ -180,7 +183,7 @@ critique: str | None      # 护栏打回意见
 | Amazon | 仅 `track_cross_border_shipment`、`generate_vat_invoice`（写操作物理剥离） |
 | Shopee/TikTok | 只读查询 + COD 拒收挽单（规划） |
 
-所有写操作强制携带 `idempotency_key`，防止重试造成资损。
+所有写操作由工具层按「操作 + 订单 + 业务参数」确定性生成 `idempotency_key`，LLM 既不可见也不可篡改；平台侧按该键去重，防止重试造成资损。
 
 ### 4.3 双层护栏
 
@@ -223,4 +226,4 @@ PDF → PyMuPDF 解析 → 父子分块（子 256 / 父 1024）
 5. **`docker-compose.yml.bak`** 为残留文件，确认后删除。
 6. **未接入 Alembic**：依赖已装，但无 `alembic/` 迁移目录；当前加列靠手工 SQL，后续需引入。
 7. **`shopify.py` 写操作仍为 Mock**：改地址 / 取消订单 / 挽留评估 / 发券方法已实现，但返回 `simulated: true`，不触达真实平台；真实沙盒 API 待补。
-8. **Agent 图未接入 HTTP 入口**：`build_graph()` 目前只能进程内调用（如测试）；`unified_order` 与 `is_verified` 仍由调用方传入，图内缺少订单加载与身份核验节点，Router 的 LLM 调用也未设显式超时。
+8. ~~Agent 图未接入 HTTP 入口~~ —— 已接入 `POST /api/chat`，并新增 `load_order` / `verify_identity` 节点与 LLM 超时配置；P3 剩余 `Response Synthesizer` 与 PostgreSQL Checkpointer。

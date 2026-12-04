@@ -105,21 +105,21 @@ graph LR
 - [x] `Order Action Node`：校验 `is_verified` → 按平台动态绑定工具 → 执行并回灌结果，工具轮次上限 3
 - [x] `app/agents/tools.py`：按平台注册 `StructuredTool`，写操作幂等键由工具层确定性生成
 - [ ] `Response Synthesizer`：多语言草稿生成（当前 Order 节点直接产出回复）
-- [ ] 订单加载 / 身份核验节点：目前 `unified_order` 与 `is_verified` 由调用方传入，图内尚未实现
-- [ ] 图接入 HTTP 入口（`POST /api/chat` 等）
+- [x] 订单加载 / 身份核验节点：`load_order` 按平台 + 订单号拉单，`verify_identity` 比对邮箱后缀，失败短路 END
+- [x] 图接入 HTTP 入口：`POST /api/chat`（platform / order_id / message / buyer_email_suffix）
 - [ ] PostgreSQL Checkpointer（`AsyncPostgresSaver`）
-- [ ] Router LLM 显式超时（当前依赖客户端默认值，异常时才降级到规则）
+- [x] LLM 显式超时与重试：`LLM_TIMEOUT_SECONDS=15`、`LLM_MAX_RETRIES=1`
 - [ ] SSE / WebSocket 流式输出（可选）
 
 **验收标准**：输入 Shopify 改地址请求 → 图正确路由到 Order 节点并返回确认；Amazon 请求无法调用改单工具。
 
-> 现状：两条验收标准均已由 `tests/test_agent_order.py` 覆盖（`test_graph_wires_real_order_agent`、`test_amazon_binding_excludes_order_mutation_tools`），但链路目前只能从进程内调用，尚无 HTTP 入口。
+> 现状：两条验收标准均已由测试覆盖（`test_graph_wires_real_order_agent`、`test_amazon_binding_excludes_order_mutation_tools`），并已通过真实 HTTP 请求（uvicorn + `POST /api/chat`）验证。
 
 **收尾检查（P3 当前状态）**
 
-- [x] 端到端复审：已完成，问题已记录在 ARCHITECTURE 已知差距第 8 条
-- [ ] 可请求：尚无 HTTP 入口，未达成
-- [ ] 状态字段生产者：`unified_order` / `is_verified` 由调用方传入，图中无节点负责写入
+- [x] 端到端复审：核心链路闭合（`load_order → verify_identity → router → order_agent`），失败路径直接短路
+- [x] 可请求：真实 uvicorn + `POST /api/chat` 走通成功与失败链路
+- [x] 状态字段生产者：P3 范围内齐全；`retrieved_docs` / `critique` 仍归 P4 / P5
 
 ---
 

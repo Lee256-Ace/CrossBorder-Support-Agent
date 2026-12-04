@@ -51,14 +51,16 @@
 - 只读订单查询接口 `GET /api/orders/{order_id}`，统一响应模型 `UnifiedOrder`；
 - `app/schemas/unified.py`：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 跨平台统一模型；
 - `app/adapters/`：适配器基类 + 工厂 + Amazon / Shopify / Shopee 三个 Mock（按平台隔离能力，Amazon 无写操作）；
-- `tests/test_adapters.py`：19 个适配器契约用例；
+- `app/agents/`：LangGraph 图（订单加载、身份核验、Router、Order Action Node），按平台动态绑定工具；
+- `POST /api/chat`：仿真对话入口，串起完整图链路；
+- `tests/`：适配器、Agent、接口与 LLM 配置共 112 个用例；
 - Docker Compose 编排 PostgreSQL 与 Chroma；
 - langchain-openai（OpenAI 兼容接口）的 LLM 客户端，惰性初始化（`get_llm()`）。
 
 尚未实现（规划中）：
 
 - 平台适配器真实沙盒 API（当前为 Mock）
-- LangGraph 状态机与各 Agent 节点
+- P3 剩余：Response Synthesizer、PostgreSQL Checkpointer
 - Agentic RAG 管道与知识库入库脚本
 - 合规护栏规则引擎
 - Human-in-the-loop 审批台
@@ -79,11 +81,11 @@
 | Web 框架 | FastAPI + Uvicorn |
 | ORM / 数据库 | SQLAlchemy 2.x（异步）+ asyncpg + PostgreSQL 16 |
 | 向量库 | Chroma 1.5.x（容器） |
-| Agent 框架 | LangGraph / LangChain（已安装，未接入业务） |
+| Agent 框架 | LangGraph / LangChain（已接入 Router / Order 节点 / 图入口） |
 | LLM 客户端 | `langchain-openai`（OpenAI 兼容接口） |
 | 配置 | pydantic-settings + `.env` |
 | 容器化 | Docker Compose |
-| 测试 | pytest + pytest-asyncio（`tests/test_adapters.py`，19 用例） |
+| 测试 | pytest + pytest-asyncio（112 用例：适配器 / Agent / 接口 / LLM 配置） |
 | 数据校验 | Pydantic v2（统一模型 + `StrEnum` 枚举约束） |
 
 ### 5.2 规划中（README 目标架构）

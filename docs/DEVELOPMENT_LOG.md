@@ -334,3 +334,61 @@
 
 - Commit：`75d76b2 feat(adapters): 补齐 Shopify 写操作与 Amazon 开票 Mock`、`feat(agents): P3 Router / Order 节点与动态工具绑定`（本次提交）
 - 备注：本次只提交到本地，尚未 push；RAG / 人工 / 兜底仍为占位节点
+
+---
+
+## Day 5 - 2026-12-04（续）
+
+### 1. 开发目标
+
+- 闭合图入口：订单加载 → 身份核验 → Router → Order Agent
+- 提供可请求的 HTTP 入口，并用真实请求验证
+- 固化 LLM 超时与重试，避免模型卡住拖死整张图
+
+### 2. 完成内容
+
+- \[x] `AgentState` 增加 `order_id` / `buyer_email_suffix`；`build_initial_state` 支持从订单快照推导订单号
+- \[x] `app/agents/entry.py`：`load_order_node` 按 platform + order_id 拉单，失败清空订单并短路 END
+- \[x] `verify_identity_node`：邮箱后缀忽略大小写比对；订单无可核验后缀（如 Shopee Mock）时一律拒绝
+- \[x] `app/agents/graph.py`：`START → load_order → verify_identity → router → ...`，任一步失败直接 END
+- \[x] `POST /api/chat`：请求/响应模型、503 兜底；未通过核验时 `intent` 返回 null
+- \[x] `ChatOpenAI` 显式 `timeout=15s` / `max_retries=1`，同步 `.env.example`
+- \[x] 新增 entry / chat / llm 测试，全量 112 个用例通过
+
+### 3. 涉及文件
+
+- 新增：`app/agents/entry.py`、`app/routers/chat.py`、`tests/test_agent_entry.py`、`tests/test_chat_api.py`、`tests/test_llm.py`
+- 修改：`app/agents/state.py`、`app/agents/graph.py`、`app/main.py`、`app/core/{config,llm}.py`、`.env.example`、`tests/test_agent_{state,graph,order}.py`
+
+### 4. 遇到的问题
+
+**问题描述 1：** 真实 HTTP 冒烟时，身份核验失败的响应里 `intent` 返回默认值 `"other"`。
+
+**原因分析：** 入口状态预填了 `Intent.OTHER`，响应层直接透传；但此时 Router 并未运行。
+
+**解决方案：** `ChatResponse` 仅在 `is_verified=True` 时返回 `intent`，否则返回 `null`，避免把默认值误当分类结果。
+
+**待决策：** Shopee Mock 没有邮箱后缀，入口核验会一律失败；等真实 Shopee 身份字段确定后，再补对应核验方式（当前不做用户名兜底）。
+
+### 5. 验证
+
+- 全量测试：`112 passed`
+- 真实 HTTP（uvicorn + curl）：
+  - Shopify 改地址 → 200，`intent=address_change`，`is_verified=true`
+  - 错误邮箱后缀 → 200，`is_verified=false`，`intent=null`
+
+### 6. 今日 Git 提交记录
+
+- `8c95866 feat(agents): 图入口闭环（订单加载 / 身份核验）与 LLM 超时`
+- `2c21f87 feat(api): 新增 POST /api/chat 仿真对话入口`
+- 备注：仅本地提交，未 push
+
+### 7. 当前项目进度
+
+- P3 剩余：`Response Synthesizer`、PostgreSQL Checkpointer
+- P4-P7 未开始
+
+### 8. 明日开发计划
+
+- \[ ] `Response Synthesizer`：多语言草稿生成
+- \[ ] 接入 `AsyncPostgresSaver`，验证挂起与恢复语义
