@@ -3,13 +3,14 @@
 P3 入口闭环拓扑：
 
     START → load_order ─┬→ verify_identity ─┬→ router ─┬→ order_agent（真实）─┐
-                        │                   │           ├→ rag_agent（占位）  ─┤
-                        │                   │           ├→ human_review（占位）┤→ END
+                        │                   │           ├→ rag_agent（占位）  ─┤→ response_synthesizer → END
+                        │                   │           ├→ human_review（占位）→ END
                         │                   │           └→ fallback（占位）   ─┘
                         └→ END（加载失败）  └→ END（核验失败）
 
 load_order 把 platform + order_id 转换成可信的 unified_order；
 verify_identity 校验买家身份；任一步失败都直接短路，不进入 Router。
+业务分支统一经 response_synthesizer 收口，human_review 留给 P5 的 HITL。
 """
 
 from typing import Any
@@ -21,11 +22,16 @@ from app.agents.entry import load_order_node, verify_identity_node
 from app.agents.order_agent import order_agent_node
 from app.agents.router import router_node
 from app.agents.state import AgentState, Intent
+from app.agents.synthesizer import response_synthesizer_node
 
 # 风险分达到该阈值直接转人工审批（P5 接入真正的 HITL 挂起）
 RISK_THRESHOLD = 0.7
 
 _ROUTE_NODES = ("order_agent", "rag_agent", "human_review", "fallback")
+
+
+# 业务分支统一经 Synthesizer 收口；人工审批留给 P5 的 HITL
+_SYNTHESIZED_NODES = ("order_agent", "rag_agent", "fallback")
 
 
 def route_after_load(state: AgentState) -> str:
@@ -66,8 +72,8 @@ def fallback_stub(state: AgentState) -> dict[str, Any]:
     return {"messages": [AIMessage(content="[占位] 兜底节点：请补充更多信息。")]}
 
 
-def build_graph():
-    """组装并编译带入口加载与 Router 条件边的状态图。"""
+def build_graph(checkpointer: Any | None = None):
+    """组装并编译状态图；传入 checkpointer 时启用多轮状态持久化。"""
     builder = StateGraph(AgentState)
 
     builder.add_node("load_order", load_order_node)
@@ -77,6 +83,7 @@ def build_graph():
     builder.add_node("rag_agent", rag_agent_stub)
     builder.add_node("human_review", human_review_stub)
     builder.add_node("fallback", fallback_stub)
+    builder.add_node("response_synthesizer", response_synthesizer_node)
 
     builder.add_edge(START, "load_order")
     builder.add_conditional_edges(
@@ -94,7 +101,9 @@ def build_graph():
         route_after_router,
         {name: name for name in _ROUTE_NODES},
     )
-    for name in _ROUTE_NODES:
-        builder.add_edge(name, END)
+    for name in _SYNTHESIZED_NODES:
+        builder.add_edge(name, "response_synthesizer")
+    builder.add_edge("response_synthesizer", END)
+    builder.add_edge("human_review", END)
 
-    return builder.compile()
+    return builder.compile(checkpointer=checkpointer)

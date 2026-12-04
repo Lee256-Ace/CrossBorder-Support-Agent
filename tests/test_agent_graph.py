@@ -33,6 +33,16 @@ def _router_uses_rules(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _synthesizer_passes_through(monkeypatch):
+    """路由测试只关心分流，跳过多语言合成（由 test_agent_synthesizer 覆盖）。"""
+
+    def stub(state):
+        return {}
+
+    monkeypatch.setattr(graph_module, "response_synthesizer_node", stub)
+
+
+@pytest.fixture(autouse=True)
 def _stub_verify_identity(monkeypatch):
     """路由测试跳过真实核验，核验逻辑由 tests/test_agent_entry.py 覆盖。"""
 
