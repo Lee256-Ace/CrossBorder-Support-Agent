@@ -105,9 +105,11 @@ graph TD
 
 针对跨境硬件/家居类商品 PDF 说明书包含大量型号参数、结构说明与故障代码（如 `Error E04`）的特点，设计了具备自省能力的检索管道：
 
+> **当前实现（P4）：** Chroma 稠密召回 + 纯 Python BM25（中文 bigram）+ RRF 融合 + LLM 重排 + Query Rewrite；测试 / 离线环境使用哈希向量回退。下文中的父子分块、Qdrant 混合检索、BGE-Reranker、分级 PII 脱敏与 Ragas 指标为目标态或后续优化，尚未全部落地。
+
 1. **Parent-Child 父子文档分块：** 使用小切片（256 tokens）计算向量相似度以提升召回精度，命中后映射返回所属的完整章节父切片（1024 tokens），确保故障排查步骤不被截断。
-2. **SKU 元数据强隔离（Metadata Filtering）：** 检索时强制注入 `filter={"sku": unified_order.sku}`，100% 杜绝不同型号产品的说明书参数串台。
-3. **双路混合检索 + 重排（Hybrid Search + Rerank）：** 结合 Qdrant 稠密向量检索与 `BM25` 稀疏关键词检索（精准捕捉型号与错误码），再通过 `BGE-Reranker-v2-m3` 进行交叉编码重排。
+2. **SKU 元数据强隔离（Metadata Filtering）：** 检索时强制按 `sku` 做元数据过滤，100% 杜绝不同型号产品的说明书参数串台。
+3. **双路混合检索 + 重排（当前：Chroma + 纯 Python BM25 + RRF + LLM 重排；目标态：Qdrant Hybrid + BGE-Reranker）：** 结合稠密向量检索与 `BM25` 稀疏关键词检索（精准捕捉型号与错误码），再通过交叉编码重排。
 4. **检索质量自省（Corrective RAG 思想）：** `RAG Node` 对 Top-K 重排分数设定阈值（如 `score < 0.45`）。若相关度过低，Agent 自动触发 **Query Rewrite（多语言查询改写，将买家口语化描述转化为专业术语）** 进行二次检索；若仍无结果，则诚实反馈并路由转人工，严禁模型编造排查步骤（Zero Hallucination）。
 5. **分级 PII 隐私脱敏与工具参数透传：** 历史订单中的买家真实姓名、手机号、原收货地址在进入 LLM 上下文前通过正则与 NER 替换为占位符（如 `[CUSTOMER_NAME]`、`[ORIG_ADDRESS_TOKEN]`）；而买家在当前对话中新提交的修改参数（如改地址场景下的新街道地址）则写入受控状态变量直接透传给后端 Tool，在最终输出发送前再从 Redis 安全映射表中按需还原，既保护隐私又确保工具调用精确无误。
 
@@ -115,7 +117,9 @@ graph TD
 
 ## 📊 4. 量化评估体系 (Agent & RAG Evaluation)
 
-为避免“凭感觉调 Prompt”，项目集成了自动化评估流水线，使用 **Ragas** 与自定义业务数据集（100 条跨平台仿真多语言工单）进行基准测试：
+> **目标态：** 以下为评估规划与目标指标，当前尚未接入 Ragas；P4 只完成检索链路与单元测试。
+
+为避免“凭感觉调 Prompt”，项目计划集成自动化评估流水线，使用 **Ragas** 与自定义业务数据集（100 条跨平台仿真多语言工单）进行基准测试：
 
 | 评估维度                 | 评估指标                      | 基线方案 (单体 Prompt + 基础向量检索) | **本系统 (Multi-Agent + Hybrid RAG + Guardrail)** | 核心优化归因                                        |
 | ------------------------ | ----------------------------- | ------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
@@ -130,7 +134,8 @@ graph TD
 ## 🛠️ 5. 技术栈选型 (Tech Stack)
 
 - **AI Agent 编排：** `LangGraph` (StateGraph, Checkpointer, Human-in-the-loop), `LangChain Core`
-- **RAG 与向量引擎：** `Qdrant` (Hybrid Search), `PyMuPDF`, `Rank-BM25`, `BGE-Reranker`
+- **RAG 与向量引擎（当前）：** `Chroma`、`PyMuPDF`、纯 Python `BM25`、`RRF`、LLM 重排、Query Rewrite
+- **RAG 后续优化：** `Qdrant` (Hybrid Search)、`Rank-BM25`、`BGE-Reranker`
 - **后端与数据校验：** `Python 3.11`, `FastAPI` (Asyncio), `Pydantic v2`
 - **存储与中间件：** `PostgreSQL` (异步持久化与状态快照), `Redis` (对话窗口记忆、PII 映射与令牌桶限流)
 - **可观测性与评估：** `Langfuse` (全链路 Trace / Latency / Token 监控), `Ragas` (自动化评估)
@@ -156,8 +161,13 @@ CrossBorder-Support-Agent/
 │   │   └── tools.py            # 按平台权限动态注册与幂等校验的 Function Tools
 │   ├── guardrails/             # 分平台合规安检规则引擎 (正则 + Policy LLM)
 │   ├── rag/                    # Agentic RAG 管道
-│   │   ├── ingestion.py        # PDF 说明书解析与父子分块入库
-│   │   └── retriever.py        # Qdrant 向量 + BM25 混合检索与重排
+│   │   ├── ingestion.py        # PDF 解析 / 切块 / 入库
+│   │   ├── store.py            # Chroma 存储 + SKU 隔离
+│   │   ├── embeddings.py       # 在线 embedding / 哈希回退
+│   │   ├── bm25.py             # 纯 Python BM25
+│   │   ├── retriever.py        # Dense + BM25 + RRF
+│   │   ├── rerank.py           # LLM 重排
+│   │   └── query_rewrite.py    # 低分二次检索
 │   ├── schemas/                # UnifiedOrder / UnifiedMessage 统一标准模型
 │   ├── utils/                  # 身份核验、分级 PII 脱敏器、Redis 限流桶、多语言检测
 │   └── main.py                 # FastAPI 异步入口与 Webhook 接收

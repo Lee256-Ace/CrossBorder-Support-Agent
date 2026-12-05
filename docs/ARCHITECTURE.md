@@ -50,8 +50,8 @@ graph LR
 | 数据模型 | [app/models/order.py](../app/models/order.py) | SQLAlchemy 2.x `Mapped` 风格 ORM | ✅ |
 | 初始化脚本 | [init_db.py](../init_db.py) | 建表 + 插入种子订单 | ✅ |
 | 平台适配器 | [app/adapters/](../app/adapters/)（base / factory / Amazon·Shopify·Shopee Mock） | 屏蔽异构平台差异、按平台隔离能力 | ✅ |
-| Agent 编排 | [app/agents/](../app/agents/)（state / entry / router / tools / order_agent / graph） | LangGraph 状态机：订单加载 + 身份核验 + Router 条件边 + Order 节点动态工具；RAG / 人工 / 兜底为占位 | 🔶 |
-| RAG | `app/rag/`（未创建） | 入库 + 混合检索 | ⬜ |
+| Agent 编排 | [app/agents/](../app/agents/)（state / entry / router / tools / order_agent / rag_agent / synthesizer / graph） | LangGraph 状态机：订单加载 + 身份核验 + Router 条件边 + Order 动态工具 + 真实 RAG；人工 / 兜底仍为占位 | 🔶 |
+| RAG | [app/rag/](../app/rag/)（store / embeddings / bm25 / retriever / rerank / query_rewrite / ingestion） | Chroma 稠密 + BM25 + RRF + LLM 重排 + Query Rewrite；离线评估待补 | 🔶 |
 | 护栏 | `app/guardrails/`（未创建） | 正则 + Policy LLM | ⬜ |
 | Schema | [app/schemas/unified.py](../app/schemas/unified.py) | `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 统一模型 | ✅ |
 | 评估 | `evals/`（未创建） | Ragas 流水线 | ⬜ |
@@ -190,16 +190,20 @@ critique: str | None           # 护栏打回意见（P5）
 1. **确定性正则**：外部 URL、邮箱、WhatsApp/PayPal 字样、诱导好评词 → 毫秒级拦截。
 2. **Policy LLM**：校验售后权责（如 Amazon FBA 破损应引导官方客服）→ 写入 `critique`，回退到 Synthesizer，`max_retries=2`，超限转人工。
 
-### 4.4 RAG 管道
+### 4.4 RAG 管道（当前实现）
 
 ```
-PDF → PyMuPDF 解析 → 父子分块（子 256 / 父 1024）
-   → Qdrant/Chroma 稠密向量 + BM25 稀疏 → RRF 融合
-   → BGE-Reranker-v2-m3 重排 → 阈值 0.45 判定
-   → 低于阈值触发 Query Rewrite（二次检索）→ 仍无结果则转人工
+PDF → PyMuPDF 逐页提取 → 按段落 / 长度切块（800 / 100）→ Chroma 入库
+查询 → Chroma 稠密召回 + 纯 Python BM25（中文 bigram）
+     → RRF 融合（k=60，按排名，不依赖原始分数）
+     → LLM 结构化重排（阈值 0.45）
+     → 全部低于阈值：Query Rewrite 二次检索
+     → 仍无结果：诚实转人工
 ```
 
-检索时强制 `filter={"sku": ...}`，杜绝跨型号串台。
+- 检索时强制 `where={"sku": ...}`，Dense 与 BM25 两路都按 SKU 隔离；
+- 当前重排使用 LLM 结构化打分，BGE-Reranker-v2-m3 为后续优化项；
+- 测试 / 离线环境使用 `HashEmbeddingFunction`，生产配置 `EMBEDDING_MODEL` 后使用在线 embedding。
 
 ---
 
@@ -214,12 +218,16 @@ PDF → PyMuPDF 解析 → 父子分块（子 256 / 父 1024）
 | LLM 温度 | 0 | 客服场景要求输出稳定、可复现 |
 | 写操作保护 | 幂等键 + 平台工具白名单 | 双重防止重复执行与越权 |
 | 高危操作 | LangGraph interrupt 挂起 | 保留完整状态快照，支持断点恢复 |
+| RAG 向量库 | P4 用 Chroma，Qdrant 按触发条件迁移 | Chroma 已运行且语料小；Qdrant 在规模化 / 原生混合检索时再引入 |
+| 稀疏检索 | 纯 Python BM25（中文 bigram） | 不新增依赖；按 SKU 建索引，避免跨型号词频污染 |
+| 融合 | RRF（k=60） | 只依赖排名，避免 BM25 与余弦分数不可比 |
+| 重排 | LLM 结构化打分 | 本地 BGE 模型下载不可行；LLM 已支持多语与结构化输出 |
 
 ---
 
 ## 6. 已知差距 / 待决策
 
-1. **向量库选型**：README 写 Qdrant，代码用 Chroma，需统一。
+1. **向量库选型（已决策）**：P4 继续使用 Chroma；Qdrant 迁移触发条件为片段规模 > 5 万、需要原生稀疏 / 混合检索或 SKU 过滤性能瓶颈。README 的 Qdrant 描述视为目标态。
 2. **Python 版本**：README 写 3.11+，`pyproject.toml` 要求 ≥3.12。
 3. ~~`init_db.py` 打印 "MySQL"~~ —— 已修正为 PostgreSQL。
 4. ~~`orders` 表缺 SKU/物流字段~~ —— 已扩展 `sku` / `tracking_no` / `fulfillment_type` / `tax_mode`（**已有库需手工 ALTER**）。
@@ -227,4 +235,5 @@ PDF → PyMuPDF 解析 → 父子分块（子 256 / 父 1024）
 6. **未接入 Alembic**：依赖已装，但无 `alembic/` 迁移目录；当前加列靠手工 SQL，后续需引入。
 7. **`shopify.py` 写操作仍为 Mock**：改地址 / 取消订单 / 挽留评估 / 发券方法已实现，但返回 `simulated: true`，不触达真实平台；真实沙盒 API 待补。
 8. ~~Agent 图未接入 HTTP 入口~~ —— 已接入 `POST /api/chat`，并新增 `load_order` / `verify_identity` 节点与 LLM 超时配置；P3 的 `Response Synthesizer` 与 PostgreSQL Checkpointer 也已落地（数据库不可用时降级为无状态），仅剩 SSE/WebSocket 流式输出为可选增量。
-9. **对话历史未做窗口截断**：Checkpointer 会累积完整消息历史，长会话需在 P4 引入 Redis/裁剪策略。
+9. **对话历史未做窗口截断**：Checkpointer 会累积完整消息历史。P4 未引入 Redis；后续优先用 Checkpointer + 消息窗口裁剪，Redis 留给 P5 限流 / PII 映射。
+10. **P4 离线评估缺失**：Recall@K / MRR 脚本尚未实现，已顺延至 P6。

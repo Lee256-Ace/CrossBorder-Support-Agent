@@ -446,3 +446,57 @@
 
 - 对话历史未做窗口截断：长会话将持续累积消息，P4 引入 Redis / 裁剪策略
 - Shopee Mock 缺可核验身份字段，入口核验仍一律失败，待真实字段确定后补
+
+---
+
+## Day 6 - 2026-12-05
+
+### 1. 今日完成内容
+
+- \[x] P4 Agentic RAG：Chroma 稠密召回 + 纯 Python BM25 + RRF 融合 + LLM 重排 + Query Rewrite
+- \[x] PDF 说明书入库（PyMuPDF）、SKU 元数据隔离、诚实兜底
+- \[x] 在线 embedding（OpenAI 兼容）与哈希向量离线回退
+- \[x] 全量测试 `182 passed`
+
+### 2. 涉及文件
+
+- 新增：`app/rag/ingestion.py`、`app/rag/embeddings.py`、`app/rag/bm25.py`、`app/rag/retriever.py`、`app/rag/rerank.py`、`app/rag/query_rewrite.py`
+- 修改：`app/agents/rag_agent.py`、`app/agents/graph.py`、`app/core/config.py`、`.env.example`
+- 测试：`tests/test_rag_*.py`、`tests/test_agent_rag.py`
+
+### 3. 遇到的问题
+
+**问题描述 1：** Chroma 首次 embedding 会下载 79MB ONNX 模型，当前网络不可用。
+
+**原因分析：** `get_or_create_collection` 默认使用 `DefaultEmbeddingFunction`，即使传 `embedding_function=None` 也会回退默认实现。
+
+**解决方案：** 测试 / 离线显式传 `HashEmbeddingFunction`；生产配置 `EMBEDDING_MODEL` 后使用 `OpenAIEmbeddingFunction`；切换模型时使用独立集合名并重建。
+
+**问题描述 2：** 长文档在词频归一化下被短文档抢排名。
+
+**原因分析：** 纯余弦 / 词频对长文档存在长度稀释。
+
+**解决方案：** 增加 BM25 稀疏路 + RRF 融合 + LLM 重排；RRF 只依赖排名，避免 BM25 与余弦分数不可比。
+
+### 4. 设计取舍
+
+- Chroma 继续作为 P4 向量库，Qdrant 迁移延后（触发条件见 `DEVELOPMENT_PLAN.md`）。
+- BM25 用纯 Python bigram，避免新增依赖；按 SKU 查询时构建，规模增大后再缓存。
+- 重排用 LLM 结构化打分替代 BGE-Reranker；失败时回退混合检索顺序。
+- P4 未引入 Redis；会话裁剪改挂 P5，优先用 Checkpointer + 消息窗口。
+
+### 5. 验证
+
+- 全量测试：`182 passed`
+- SKU 隔离：`tests/test_rag_retriever.py`、`tests/test_rag_store.py`
+- E04 链路：`tests/test_rag_rerank.py`、`tests/test_agent_rag.py`、`tests/test_rag_retriever.py`（含真实 PDF + 德语 E04 检索与 SKU 隔离）
+
+### 6. 当前项目进度
+
+- P4 核心完成；离线评估脚本（Recall@K / MRR）顺延至 P6
+- 下一步：P5 合规护栏与 HITL；前置补 Alembic、trace_id / 错误响应
+
+### 7. 明日开发计划
+
+- \[x] P4 收尾：真实 PDF + 德语 E04 检索测试（`tests/test_rag_retriever.py`）
+- \[ ] P5 前置：Alembic 迁移目录 + 统一错误响应 / trace_id

@@ -64,6 +64,15 @@ ALTER TABLE orders
 - 当前模型 `qwen3.8-omni-flash`；实测 `qwen3.8-flash`、`qwen3.8-max` 同样可用
 - 客户端通过 `get_llm()` 惰性创建并 `lru_cache` 复用，未配置 Key 时不影响服务启动
 
+### 3.4 RAG / 检索
+
+- Chroma 集合按 embedding 模式命名（`store.get_collection_name()`）；切换模型必须用 `--reset` 重建，避免维度不一致
+- 测试 / 离线使用 `HashEmbeddingFunction`；生产配置 `EMBEDDING_MODEL` 后使用 `OpenAIEmbeddingFunction`（OpenAI 兼容 `/embeddings`）
+- BM25 为纯 Python 实现，中文按 bigram 切分；按 SKU 查询时构建索引，避免跨型号词频污染
+- RRF 公式为 `Σ 1 / (60 + rank)`，只依赖排名，不做分数归一化
+- LLM 重排阈值 `RAG_RERANK_THRESHOLD=0.45`；LLM 失败时回退混合检索顺序
+- Query Rewrite 仅在首次重排全部低于阈值时触发一次；仍无结果则诚实兜底
+
 ---
 
 ## 4. 踩坑记录
@@ -74,6 +83,8 @@ ALTER TABLE orders
 | `import chromadb` 报 `undefined symbol: sqlite3_deserialize`；进一步发现连标准库 `import sqlite3` 本身都失败 | 系统 `libsqlite3` 过旧，缺少该符号（需 SQLite 3.23+），环境无 sudo 无法 `apt` 升级；chromadb 顶层 `import sqlite3` 连带失败 | `uv add pysqlite3-binary`（自带 SQLite 3.51.1），新增 `app/core/_sqlite_compat.py` 把 `sys.modules["sqlite3"]` 指向它，并在 `app/__init__.py` 最顶部触发 |
 | Amazon 适配器 `TaxMode("DDP")` 抛 `ValueError` | 统一枚举值为小写 `ddp`/`ddu`，而 SP-API 原始数据是大写 `DDP`，大小写约定不一致 | 适配器转换前统一 `.lower()`；所有平台字段都应在 adapter 内做归一化，不要在枚举层放宽 |
 | 给轨迹时间机械补 `Z`（把「深圳 09:00 揽收」写成 `09:00:00Z`）后，该时刻实际变成深圳 17:00 | `Z` 表示 UTC，本地业务时间被错误地当成 UTC；根源是缺少「时间要表达本地时刻还是 UTC」的明确约定 | Mock 数据用**显式偏移**表达本地业务时间（`+08:00` / `-08:00`）；真实 API 返回值保持其原样（SP-API 为 UTC `Z`、Shopee 为 epoch）；两者都是 aware datetime，比较按绝对时刻 |
+| Chroma 首次 embedding 自动下载 79MB ONNX 模型，网络不可用时长时间卡住 | `get_or_create_collection` 默认使用 `DefaultEmbeddingFunction`，即使传 `embedding_function=None` 也会回退默认 | 测试 / 离线显式传 `HashEmbeddingFunction`；生产配置 `EMBEDDING_MODEL` 使用在线 embedding；切换模型时用独立集合名并重建 |
+| 切换 embedding 模型后 Chroma 报向量维度不一致 | 不同模型向量维度不同，不能写入同一集合 | `get_collection_name()` 按 embedding 模式返回集合名；入库使用 `--reset` 重建 |
 
 ---
 
@@ -102,6 +113,15 @@ curl http://127.0.0.1:8000/api/orders/ORD-1001
 # 只跑订单接口测试（7 个用例，需要 PostgreSQL 运行中）
 .venv/bin/python -m pytest tests/test_orders_api.py -v
 
+# 只跑 RAG 测试
+.venv/bin/python -m pytest tests/test_rag_*.py tests/test_agent_rag.py -v
+
+# 解析 PDF 说明书并写入 Chroma
+.venv/bin/python -m app.rag.ingestion --data-dir ./data/manuals
+
+# 切换 embedding 模型后重建集合
+.venv/bin/python -m app.rag.ingestion --data-dir ./data/manuals --reset
+
 # 已有库补列（新增字段后执行一次）
 docker exec crossborder-postgres psql -U app -d crossborder -c "
 ALTER TABLE orders
@@ -115,11 +135,15 @@ ALTER TABLE orders
 
 ## 6. 待办 / 技术债
 
-- [ ] **引入 Alembic**：`orders` 扩列目前靠手工 `ALTER TABLE`，`create_all` 不会改已有表；换机器或多人协作时容易漏列，需迁移目录收敛
+- [ ] **引入 Alembic**（改挂 P5 前置）：`orders` 扩列目前靠手工 `ALTER TABLE`，`create_all` 不会改已有表；P5 审批表前必须收敛
 - [x] **配置 `pytest-asyncio`**（已完成）：`pyproject.toml` 设置了 `asyncio_mode = "auto"` 与 `asyncio_default_fixture_loop_scope = "function"`，测试中无需再写 `@pytest.mark.asyncio`
-- [ ] **`shopify.py` 接真实沙盒 API**：当前为 Mock，写操作方法（改地址 / 取消订单 / 发券）待 P3 工具层接入时补齐
-- [ ] **OpenAPI 仍暴露 `customer_email_suffix`**：`response_model_exclude` 只影响运行时响应，不影响 schema；待阶段 4 引入鉴权时拆分对外 DTO
+- [ ] **`shopify.py` 接真实沙盒 API**：当前为 Mock，写操作方法（改地址 / 取消订单 / 发券）待真实沙盒 API 替换
+- [ ] **OpenAPI 仍暴露 `customer_email_suffix`**：`response_model_exclude` 只影响运行时响应，不影响 schema；待引入鉴权时拆分对外 DTO
 - [ ] **Mock 数据迁出代码**：三个适配器的 `_RAW_ORDERS` 目前内联在模块里，后续可移到 `data/` 或测试 fixture
+- [ ] **RAG 离线评估**：Recall@K / MRR 脚本尚未实现（P6）
+- [ ] **BM25 索引缓存**：当前按查询构建；规模增大后按 `(collection, sku)` 缓存
+- [ ] **Qdrant 迁移**：触发条件见 `DEVELOPMENT_PLAN.md` P4 收尾决策
+- [ ] **会话窗口裁剪**：P4 未引入 Redis；优先在 chat 入口保留最近 N 条消息，Redis 留给 P5 限流 / PII 映射
 
 ---
 

@@ -23,7 +23,7 @@ graph LR
 | P1 | 订单查询 MVP | ✅ 核心完成（待补 2 项） |
 | P2 | 统一模型与平台适配器 | ✅ 核心完成（真实沙盒待补） |
 | P3 | LangGraph 多 Agent 编排 | ✅ 核心完成（SSE 可选） |
-| P4 | Agentic RAG | ⬜ 未开始 |
+| P4 | Agentic RAG | 🔶 核心完成（离线评估脚本待补） |
 | P5 | 合规护栏与 Human-in-the-loop | ⬜ 未开始 |
 | P6 | 评估与可观测 | ⬜ 未开始 |
 | P7 | 前端与部署 | ⬜ 未开始 |
@@ -52,9 +52,9 @@ graph LR
 - [x] Docker Compose：PostgreSQL 16 + Chroma 1.5.9，数据卷持久化
 - [x] FastAPI 入口与 `/api/health`
 - [x] 补齐 `.env.example`
-- [ ] Docker Compose 增加 Redis 服务 → **顺延至 P4**（会话窗口记忆）/ **P5**（令牌桶限流）
-- [ ] 引入 Alembic 迁移目录，替代 `create_all` → **顺延至 P2 收尾**（P2 扩表已产生手工 ALTER 痛点）
-- [ ] 统一日志（structlog 或 logging JSON 格式） → **顺延至 P3**（Agent 链路需要 trace）
+- [ ] Docker Compose 增加 Redis 服务 → **顺延至 P5**（令牌桶限流）；会话窗口裁剪优先用 Checkpointer + 消息窗口，不依赖 Redis
+- [ ] 引入 Alembic 迁移目录，替代 `create_all` → **改挂 P5 前置**（P2 扩表已产生手工 ALTER 痛点；P5 审批表前必须落地）
+- [ ] 统一日志（structlog 或 logging JSON 格式） → **改挂 P5 前置 / P6 可观测**（与 trace_id、错误响应一并落地）
 - [x] 配置 `pytest-asyncio` 的 `asyncio_mode = auto`（含 `asyncio_default_fixture_loop_scope`，已移除显式 marker；另配置 `pythonpath = ["."]` 使裸 `pytest` 可直接 import `app`）
 
 **验收标准**：`docker compose up -d` + `uvicorn` 启动后 `/api/health` 返回 200。
@@ -69,7 +69,7 @@ graph LR
 - [x] 修复 `init_db.py` 中 "MySQL" 错误文案（随 `39652cd` 完成）
 - [x] 补充接口单测（`tests/test_orders_api.py`，httpx AsyncClient + 真实 PostgreSQL 事务回滚，7 用例）
 - [ ] 增加分页列表接口 `GET /api/orders` → **非阻塞增量，按需排期**
-- [ ] 统一错误响应结构（`code` / `message` / `trace_id`） → **顺延至 P3**（需与 trace_id 日志体系一并落地）
+- [ ] 统一错误响应结构（`code` / `message` / `trace_id`） → **改挂 P5 前置**（与 trace_id 日志体系一并落地）
 
 **验收标准**：查询 `ORD-1001` 返回 `UnifiedOrder` 全量字段（金额字段为 `paid_amount`，number 类型，不含 `customer_email_suffix`）；不存在返回 404。
 
@@ -119,21 +119,31 @@ graph LR
 
 - [x] 端到端复审：核心链路闭合（`load_order → verify_identity → router → order_agent`），失败路径直接短路
 - [x] 可请求：真实 uvicorn + `POST /api/chat` 走通成功与失败链路
-- [x] 状态字段生产者：P3 范围内齐全；`retrieved_docs` / `critique` 仍归 P4 / P5
+- [x] 状态字段生产者：P3 范围内齐全；`retrieved_docs` 已在 P4 由 `rag_agent` 写入，`critique` 仍归 P5
 - [x] 多轮会话：同一 `conversation_id` 从检查点恢复，第二轮可不再传核验信息（真实 HTTP 已验证）
 
 ---
 
-## P4 · Agentic RAG ⬜
+## P4 · Agentic RAG 🔶（核心完成，离线评估脚本待补）
 
-- [ ] `app/rag/ingestion.py`：PyMuPDF 解析 PDF → 父子分块 → 向量化入库
-- [ ] `app/rag/retriever.py`：向量 + BM25 混合检索 + 重排
-- [ ] SKU 元数据强隔离（检索强制 filter）
-- [ ] 相关度阈值（0.45）+ Query Rewrite 二次检索
-- [ ] 检索失败诚实兜底（禁止编造排查步骤）
-- [ ] 离线检索评估脚本（Recall@K / MRR）
+- [x] `app/rag/ingestion.py`：PyMuPDF 解析 PDF → 按段落 / 长度切块（800 / 100）→ 写入 Chroma
+- [x] `app/rag/retriever.py`：Chroma 稠密召回 + 纯 Python BM25（中文 bigram）+ RRF 融合
+- [x] SKU 元数据强隔离（Dense 与 BM25 均按 SKU 过滤）
+- [x] LLM 重排阈值（`RAG_RERANK_THRESHOLD=0.45`）+ Query Rewrite 二次检索
+- [x] 检索失败诚实兜底（禁止编造排查步骤）
+- [ ] 离线检索评估脚本（Recall@K / MRR）→ **顺延至 P6**
+- [x] 真实 PDF + 德语 E04 检索测试（`tests/test_rag_retriever.py`，覆盖 SKU 隔离）
 
 **验收标准**：德语 E04 报错查询命中 `SKU-CM200` 对应故障树章节，且不串其他型号。
+
+> 现状：德语 E04 + 真实 PDF 已由测试覆盖；P4 仍标 🔶，唯一未完成项是离线评估脚本（顺延 P6）。
+
+**P4 收尾决策（2026-12-05）**
+
+- **向量库**：P4 继续使用 Chroma；Qdrant 迁移延后。触发条件：片段规模 > 5 万、需要原生稀疏 / 混合检索，或 SKU 过滤出现性能瓶颈。
+- **BM25**：纯 Python bigram 实现，按 SKU 查询时构建；规模增大后按 `(collection, sku)` 缓存。
+- **重排**：当前用 LLM 结构化打分替代 BGE-Reranker（本地模型下载不可行）；BGE 仍为后续优化项。
+- **会话裁剪**：P4 未引入 Redis；优先用 Checkpointer + 消息窗口裁剪，Redis 留给 P5 限流 / PII 映射。
 
 ---
 
