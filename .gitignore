@@ -224,3 +224,6 @@ __marimo__/
 
 # .vscode/
 .vscode/*
+
+# Agent Prompts
+agent_prompts/*
