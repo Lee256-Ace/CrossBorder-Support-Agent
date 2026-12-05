@@ -1,14 +1,13 @@
 """RAG 文档存储：Chroma + SKU 元数据隔离。
 
-本阶段是 P4 的最小闭环，目标是把「检索 → 状态 → 回复」链路打通，
-因此刻意做了两个简化：
+当前职责：
+1. Chroma 文档存储与 SKU 元数据过滤；
+2. 未配置 ``EMBEDDING_MODEL`` 时提供离线哈希向量回退；
+3. 提供 ``ingest_documents`` / ``ensure_seed_data`` / ``search_manuals``。
 
-1. **不依赖外部 embedding 模型**：Chroma 默认会下载 79MB 的 ONNX 模型，
-   当前网络环境下不可用。这里用确定性的哈希词袋向量替代，优点是零下载、
-   测试可离线复现，且能精确命中型号 / 错误码（如 ``E04``）。
-2. **检索结果只做轻量词面重排**：Chroma 向量召回候选后，用「查询词覆盖率」
-   修正长文档被词频归一化稀释的问题；BM25、BGE-Reranker 与 Query Rewrite
-   留到 P4 后续步骤。
+混合检索（BM25 + RRF）在 ``app.rag.retriever``，LLM 重排在
+``app.rag.rerank``，Query Rewrite 在 ``app.rag.query_rewrite``；
+BGE-Reranker 为后续优化项。
 
 SKU 隔离通过 Chroma 的 ``where`` 元数据过滤实现：调用方必须传入 SKU，
 否则直接返回空结果，避免不同型号的说明书参数串台。

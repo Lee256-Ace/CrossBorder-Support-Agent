@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     EMBEDDING_BATCH_SIZE: int = 10
     # 单次 embedding 请求超时（秒）
     EMBEDDING_TIMEOUT_SECONDS: float = 20.0
+
+    # RAG 重排：混合检索先召回该数量候选，再由 LLM 逐条打分
+    RAG_RERANK_CANDIDATES: int = 8
+    # 重排相关性阈值：低于该分数的片段不会进入最终上下文
+    RAG_RERANK_THRESHOLD: float = 0.45
     
     # 4. 安全密钥 (用于管理员登录)
     SECRET_KEY: str = "dev-secret-key-change-in-production"

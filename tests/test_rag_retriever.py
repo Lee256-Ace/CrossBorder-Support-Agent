@@ -1,9 +1,17 @@
-"""RRF 融合与混合检索测试。"""
+"""RRF 融合、混合检索与真实 PDF 验收测试。"""
 
+from pathlib import Path
+
+import chromadb
 import pytest
 
 import app.rag.retriever as retriever_module
+from app.rag import store as store_module
+from app.rag.ingestion import documents_from_pdf
 from app.rag.retriever import _rrf_fuse, hybrid_search
+from app.rag.store import COLLECTION_NAME, ingest_documents
+
+_MANUALS_DIR = Path(__file__).resolve().parents[1] / "data" / "manuals"
 
 
 def _doc(doc_id: str, **kwargs):
@@ -157,3 +165,64 @@ def test_hybrid_search_empty_collection(monkeypatch):
     monkeypatch.setattr(retriever_module, "get_collection", lambda client=None: fake)
 
     assert hybrid_search("E04", "SKU-CM200") == []
+
+
+@pytest.fixture
+def pdf_client(monkeypatch):
+    """真实 PDF 验收使用独立 Chroma 客户端，并强制哈希向量避免网络。"""
+    monkeypatch.setattr(
+        store_module,
+        "get_embedding_function",
+        lambda: store_module.HashEmbeddingFunction(),
+    )
+    client = chromadb.EphemeralClient()
+    try:
+        client.delete_collection(COLLECTION_NAME)
+    except Exception:
+        pass
+    yield client
+    try:
+        client.delete_collection(COLLECTION_NAME)
+    except Exception:
+        pass
+
+
+def test_real_pdf_ingestion_and_retrieval(pdf_client):
+    """真实 SKU-CM200.pdf 入库后，中文 E04 查询能命中故障片段。"""
+    documents = documents_from_pdf(_MANUALS_DIR / "SKU-CM200.pdf")
+    assert documents
+    ingest_documents(documents, client=pdf_client)
+
+    hits = hybrid_search("E04 水箱缺水", "SKU-CM200", top_k=3, client=pdf_client)
+
+    assert hits
+    assert hits[0]["metadata"]["sku"] == "SKU-CM200"
+    assert "E04" in hits[0]["text"]
+
+
+def test_german_e04_hits_cm200_without_cross_sku(pdf_client):
+    """德语 E04 查询命中 SKU-CM200，且不返回其他 SKU 的片段。"""
+    for filename in ("SKU-CM200.pdf", "SKU-LAMP-01.pdf"):
+        documents = documents_from_pdf(_MANUALS_DIR / filename)
+        assert documents
+        ingest_documents(documents, client=pdf_client)
+
+    hits = hybrid_search(
+        "Mein Gerät blinkt rot (Fehler E04)",
+        "SKU-CM200",
+        top_k=3,
+        client=pdf_client,
+    )
+
+    assert hits
+    assert hits[0]["metadata"]["sku"] == "SKU-CM200"
+    assert "E04" in hits[0]["text"]
+
+    lamp_hits = hybrid_search(
+        "Mein Gerät blinkt rot (Fehler E04)",
+        "SKU-LAMP-01",
+        top_k=3,
+        client=pdf_client,
+    )
+    assert all(hit["metadata"]["sku"] == "SKU-LAMP-01" for hit in lamp_hits)
+    assert all("E04" not in hit["text"] for hit in lamp_hits)

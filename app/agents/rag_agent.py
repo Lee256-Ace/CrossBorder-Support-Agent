@@ -7,8 +7,8 @@
 4. 只依据命中片段生成回复；检索失败、无命中或 LLM 失败时诚实兜底，
    绝不编造排查步骤。
 
-当前检索层使用确定性哈希向量（见 ``app.rag.store``），因此本节点不依赖
-外部 embedding 模型；LLM 只负责把片段组织成买家语种的回答。
+当前检索层使用 Dense + BM25 + RRF 混合检索，再由 LLM 重排；
+LLM 只负责把片段组织成买家语种的回答。
 """
 
 import logging
@@ -17,16 +17,16 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.state import AgentState
+from app.core.config import settings
 from app.core.llm import get_llm
+from app.rag.query_rewrite import rewrite_query
+from app.rag.rerank import rerank_documents
 from app.rag.retriever import hybrid_search
 from app.rag.store import ensure_seed_data
 
 logger = logging.getLogger(__name__)
 
 TOP_K = 3
-# 余弦相似度下限。哈希向量对「只命中一个错误码」的跨语种问题分数偏低，
-# 因此阈值取得较小；P4 后续接入重排后改用重排分数。
-MIN_SCORE = 0.05
 
 _NO_MATCH_REPLY = (
     "暂时没有找到与您描述的问题匹配的说明书内容。"
@@ -100,7 +100,9 @@ async def rag_agent_node(state: AgentState) -> dict[str, Any]:
 
     try:
         ensure_seed_data()
-        documents = hybrid_search(query, sku, top_k=TOP_K)
+        candidates = hybrid_search(
+            query, sku, top_k=settings.RAG_RERANK_CANDIDATES
+        )
     except Exception as exc:  # Chroma 不可用 / 网络异常都不能拖垮整张图
         logger.warning("RAG 检索失败（sku=%s）: %s", sku, exc)
         return {
@@ -108,9 +110,40 @@ async def rag_agent_node(state: AgentState) -> dict[str, Any]:
             "messages": [AIMessage(content=_NO_MATCH_REPLY)],
         }
 
-    documents = [
-        document for document in documents if document.get("score", 0.0) >= MIN_SCORE
-    ]
+    if not candidates:
+        return {
+            "retrieved_docs": [],
+            "messages": [AIMessage(content=_NO_MATCH_REPLY)],
+        }
+
+    try:
+        documents = await rerank_documents(query, candidates, top_k=TOP_K)
+    except Exception as exc:  # 重排异常时沿用混合检索顺序
+        logger.warning("RAG 重排失败，沿用混合检索顺序: %s", exc)
+        documents = candidates[:TOP_K]
+
+    if not documents:
+        # 第一次重排全部低于阈值：把口语问题改写成说明书术语后重试一次。
+        try:
+            rewritten = await rewrite_query(
+                query, language=state.get("language"), sku=sku
+            )
+        except Exception as exc:
+            logger.warning("Query Rewrite 调用失败: %s", exc)
+            rewritten = ""
+
+        if rewritten:
+            try:
+                rewritten_candidates = hybrid_search(
+                    rewritten, sku, top_k=settings.RAG_RERANK_CANDIDATES
+                )
+                documents = await rerank_documents(
+                    rewritten, rewritten_candidates, top_k=TOP_K
+                )
+            except Exception as exc:
+                logger.warning("Query Rewrite 二次检索失败: %s", exc)
+                documents = []
+
     if not documents:
         return {
             "retrieved_docs": [],
