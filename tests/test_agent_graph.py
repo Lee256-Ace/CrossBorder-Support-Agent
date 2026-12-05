@@ -67,6 +67,16 @@ def _stub_order_agent(monkeypatch):
     monkeypatch.setattr(graph_module, "order_agent_node", stub)
 
 
+@pytest.fixture(autouse=True)
+def _stub_rag_agent(monkeypatch):
+    """图路由测试不访问 Chroma / LLM，真实 RAG 链路由 tests/test_agent_rag.py 覆盖。"""
+
+    def stub(state):
+        return {"messages": [AIMessage(content="[占位] Agentic RAG 已接管该请求。")]}
+
+    monkeypatch.setattr(graph_module, "rag_agent_node", stub)
+
+
 _ORDER_IDS = {
     Platform.AMAZON: "AMZ-1001",
     Platform.SHOPIFY: "SHP-9021",

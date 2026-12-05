@@ -26,6 +26,7 @@ dependencies = [
     "sqlalchemy>=2.1.9",
     "streamlit>=1.67.0",
     "uvicorn>=0.54.0",
+    "pymupdf>=2.2",
 ]
 
 [dependency-groups]

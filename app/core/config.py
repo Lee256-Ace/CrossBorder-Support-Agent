@@ -19,6 +19,18 @@ class Settings(BaseSettings):
     LLM_TIMEOUT_SECONDS: float = 15.0
     # SDK 层重试次数：1 表示首次失败后再试一次
     LLM_MAX_RETRIES: int = 1
+
+    # 检索 Embedding（OpenAI 兼容接口）
+    # 留空则回退到确定性的哈希词袋向量，保证离线开发与测试不依赖网络。
+    # 生产/演示可设为 text-embedding-v4 等在线模型。
+    EMBEDDING_MODEL: str = ""
+    # 留空则复用 LLM_BASE_URL / LLM_API_KEY
+    EMBEDDING_BASE_URL: str = ""
+    EMBEDDING_API_KEY: str = ""
+    # 部分服务商限制单次 embedding 输入条数，默认 10 条一批
+    EMBEDDING_BATCH_SIZE: int = 10
+    # 单次 embedding 请求超时（秒）
+    EMBEDDING_TIMEOUT_SECONDS: float = 20.0
     
     # 4. 安全密钥 (用于管理员登录)
     SECRET_KEY: str = "dev-secret-key-change-in-production"

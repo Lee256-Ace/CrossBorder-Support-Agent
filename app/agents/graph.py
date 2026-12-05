@@ -3,7 +3,7 @@
 P3 入口闭环拓扑：
 
     START → load_order ─┬→ verify_identity ─┬→ router ─┬→ order_agent（真实）─┐
-                        │                   │           ├→ rag_agent（占位）  ─┤→ response_synthesizer → END
+                        │                   │           ├→ rag_agent（真实）  ─┤→ response_synthesizer → END
                         │                   │           ├→ human_review（占位）→ END
                         │                   │           └→ fallback（占位）   ─┘
                         └→ END（加载失败）  └→ END（核验失败）
@@ -20,6 +20,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agents.entry import load_order_node, verify_identity_node
 from app.agents.order_agent import order_agent_node
+from app.agents.rag_agent import rag_agent_node
 from app.agents.router import router_node
 from app.agents.state import AgentState, Intent
 from app.agents.synthesizer import response_synthesizer_node
@@ -57,11 +58,6 @@ def route_after_router(state: AgentState) -> str:
     return "fallback"
 
 
-def rag_agent_stub(state: AgentState) -> dict[str, Any]:
-    """占位：安装 / 故障类问题由 Agentic RAG 处理。"""
-    return {"messages": [AIMessage(content="[占位] Agentic RAG 已接管该请求。")]}
-
-
 def human_review_stub(state: AgentState) -> dict[str, Any]:
     """占位：高风险请求转人工审批。"""
     return {"messages": [AIMessage(content="[占位] 该请求已转人工审批。")]}
@@ -80,7 +76,7 @@ def build_graph(checkpointer: Any | None = None):
     builder.add_node("verify_identity", verify_identity_node)
     builder.add_node("router", router_node)
     builder.add_node("order_agent", order_agent_node)
-    builder.add_node("rag_agent", rag_agent_stub)
+    builder.add_node("rag_agent", rag_agent_node)
     builder.add_node("human_review", human_review_stub)
     builder.add_node("fallback", fallback_stub)
     builder.add_node("response_synthesizer", response_synthesizer_node)
