@@ -97,6 +97,7 @@ ALTER TABLE orders
 - 统一错误响应 `app/core/errors.py`：业务异常 / HTTPException / 参数校验 / 未处理异常统一为 `code / message / trace_id`
 - `app/core/logging.py`：JSON 日志行携带 trace_id，便于与错误响应、告警串联
 - `app/core/metrics.py`：进程内线程安全指标聚合；`GET /api/metrics` 返回请求 P95、工具调用成功率与护栏通过率，多实例聚合留给 Langfuse
+- `evals/agent_eval.py`：20 条仿真工单端到端评估（意图 / 工具 / 审批 / 文档召回）；`--skip-policy-llm` 仅跳过 Policy LLM 审查以缩短耗时，不影响工具调用判定
 
 ---
 
@@ -175,7 +176,130 @@ ALTER TABLE orders
 
 ---
 
-## 6. 待办 / 技术债
+## 6. 评估与可观测
+
+> 覆盖 P6.1 检索评估、P6.2 仿真工单评估与运行时指标。  
+> 相关代码：`evals/`、`app/core/metrics.py`、`app/routers/metrics.py`。
+
+### 6.1 指标定义
+
+| 维度 | 指标 | 定义 | 数据来源 |
+| :--- | :--- | :--- | :--- |
+| 检索 | Recall@K | Top-K 命中的相关片段数 ÷ 相关片段总数 | `evals/retrieval_eval.py` |
+| 检索 | MRR@K | 首个相关片段排名的倒数；未命中记 0 | `evals/retrieval_eval.py` |
+| 路由 | 意图准确率 | 实际意图 == 标注意图的用例占比 | `evals/agent_eval.py` |
+| 工具 | 工具调用准确率 | 预期工具被调用且未触发禁止工具的用例占比 | `evals/agent_eval.py` |
+| 工具 | 禁止工具违规率 | 出现任一 `forbidden_tools` 的用例占比，目标为 0 | `evals/agent_eval.py` |
+| 合规 | 审批判定准确率 | 实际 `approval_required` == 标注值的用例占比 | `evals/agent_eval.py` |
+| RAG | 文档召回 | 命中片段数 ÷ `expected_docs` 数量 | `evals/agent_eval.py` |
+| 运行时 | P95 延迟 | 最近 2000 个 `/api/chat` 请求耗时的 95 分位 | `GET /api/metrics` |
+| 运行时 | 工具成功率 | `ok=true` 的工具调用 ÷ 全部工具调用 | `GET /api/metrics` |
+| 运行时 | 护栏通过率 | 最终通过合规审查的请求 ÷ 进入护栏的请求 | `GET /api/metrics` |
+
+### 6.2 检索评估（P6.1）
+
+- 语料：`data/manuals/` 下 7 份 PDF，共 20 个片段；
+- 用例：`evals/retrieval_cases.json`，34 条，覆盖中文、英、德、马来、日；
+- 脚本：`evals/retrieval_eval.py`；
+- 两种模式：默认离线（`EphemeralClient` + 哈希向量，无网络）；`--live`（Chroma 服务 + 在线 embedding，要求先完成 PDF 入库）。
+
+| Embedding | Recall@3 | MRR@3 | Recall@1 |
+| :--- | ---: | ---: | ---: |
+| 哈希词袋 | 0.941 | 0.833 | 0.765 |
+| DashScope `text-embedding-v4` | 0.971 | 0.971 | 0.971 |
+
+已知未解决：`en-fan-tilt`（“The fan stops working after it tips over”）在两种 embedding 下均未进入 Top-3，未通过调整标注凑分。
+
+### 6.3 仿真工单数据集（P6.2）
+
+文件：`evals/agent_cases.json`（数据）、`evals/agent_cases.py`（加载与校验）、`tests/test_agent_cases.py`（schema 与一致性测试）。
+
+| 字段 | 必填 | 说明 |
+| :--- | :---: | :--- |
+| `id` | 是 | 全局唯一用例 id |
+| `platform` | 是 | `amazon` / `shopify` / `shopee` |
+| `order_id` | 是 | 必须存在于对应 Mock 适配器 |
+| `buyer_email_suffix` | 是 | 必须与订单的核验后缀一致 |
+| `message` | 是 | 买家原始消息 |
+| `language` | 是 | 语种分组：`zh` / `en` / `de` / `ms` / `ja` |
+| `expected_intent` | 是 | 五种意图之一 |
+| `expected_tool` | 否 | 预期工具；`null` 表示不应调用订单工具 |
+| `forbidden_tools` | 否 | 绝不允许出现的工具 |
+| `expected_approval` | 否 | 是否应触发人工审批 |
+| `expected_docs` | 否 | RAG / Ragas 复用的说明书片段 id |
+| `notes` | 否 | 标注说明 |
+
+当前 20 条种子覆盖：平台 shopify 7 / amazon 7 / shopee 6；意图 address_change 3 / logistics 5 / return 3 / troubleshooting 6 / other 3；语言 zh 3 / en 10 / de 2 / ms 4 / ja 1。
+
+`validate_against_adapters` 在评估前强制检查：订单存在、核验后缀一致、`expected_tool` 属于平台能力；`expected_docs` 必须能在语料中找到（由测试保证）。
+
+> Shopee 订单增加了 `buyer_phone` 并映射为后 4 位核验后缀。没有它，所有 Shopee 用例都会卡在身份核验，无法测试跨平台路由。
+
+扩展到 100 条时按「平台 × 意图 × 语种」补齐，优先覆盖平台权限差异、小语种口语化表达、审批边界与 RAG 故障排查。
+
+### 6.4 Agent 评估脚本（P6.2）
+
+`evals/agent_eval.py` 对每条用例：构造初始状态送入真实 LangGraph；用 `InMemorySaver` 让 `interrupt_before=["human_approval"]` 生效，从而在不执行审批节点的情况下读取 `approval_required`；从最终状态提取意图、`AIMessage.tool_calls`、`retrieved_docs` 与审批标记后逐条判定。
+
+```bash
+python -m evals.agent_eval [--limit N] [--only id1,id2] [--progress] [--json] [--skip-policy-llm]
+```
+
+- `--progress`：每完成一条向 stderr 打印，兼容 `--json`；
+- `--skip-policy-llm`：把 `app.guardrails.node.review_policy` 替换为直接通过，只缩短护栏耗时，不影响意图 / 工具 / 审批判定；
+- `--json`：输出结构化结果，便于 CI 与对比。
+
+失败判定：单条异常记为 `error`，不中断整轮；身份未核验时意图 / 工具 / 审批均判失败；`order_agent` 的 LLM 超时/限流降级为「无法确认操作结果」的兜底回复，不再把整条请求打成 503；若已执行工具后模型超时，工具结果保留，但回复不谎称成功或失败。
+
+最新全量基线（20 条，`--progress --skip-policy-llm`）：核验 1.00、意图 1.00、工具 1.00、禁止工具违规 0、审批 1.00、RAG 文档召回 1.00（6 条）、平均耗时 18.8s、P95 40.8s，失败 0 条。
+
+作为对照，修复 `order_agent` 超时降级前的基线为：核验 0.95、意图 0.95、工具 0.95、审批 0.95、平均耗时 16.9s、P95 55.7s，唯一失败为 `shopee-ms-return` 的 LLM 超时。降级逻辑把该用例从「报错失败」变为通过，并把 P95 从 55.7s 压到 40.8s；Shopee 三条（44.2s / 40.8s / 37.1s）仍是延迟长尾，期间有两次第 2 轮 LLM 超时被兜底，但不影响意图 / 工具 / 审批判定。
+
+### 6.5 运行时指标（P6.2）
+
+采集点：`app/routers/chat.py`（请求耗时、状态、意图、护栏结果）、`app/agents/order_agent.py`（工具名与成功/失败）、`app/core/metrics.py`（线程安全内存聚合）、`app/routers/metrics.py`（`GET /api/metrics`）。
+
+```json
+{
+  "requests": {"total": 2, "completed": 2, "pending_approval": 0, "error": 0},
+  "latency_ms": {"count": 2, "p95": 38028.82, "avg": 29366.59, "max": 38028.82},
+  "intents": {"troubleshooting": 1, "address_change": 1},
+  "tool_calls": {
+    "total": 1, "ok": 1, "failed": 0, "success_rate": 1.0,
+    "by_tool": {"update_shipping_address": {"total": 1, "ok": 1, "failed": 0, "success_rate": 1.0}}
+  },
+  "guardrail": {"total": 2, "passed": 2, "failed": 0, "pass_rate": 1.0}
+}
+```
+
+语义与限制：护栏通过率只统计真正进入护栏的请求；工具成功率是运行时口径，不等于与标注答案比对的准确率；指标为单进程内存，多 worker 部署时每进程独立，跨实例聚合与持久化留给 Langfuse / Prometheus；延迟包含真实 LLM 调用，P95 会高于目标值。
+
+### 6.6 复现命令
+
+```bash
+# 全量测试
+.venv/bin/python -m pytest -q
+
+# 仿真工单评估（推荐）
+.venv/bin/python -m evals.agent_eval --progress --skip-policy-llm
+
+# 只跑一条用例
+.venv/bin/python -m evals.agent_eval --only shopify-zh-address-change --progress
+
+# 检索评估
+.venv/bin/python -m evals.retrieval_eval --json
+```
+
+### 6.7 当前局限
+
+- 数据集仍为 20 条种子，尚未扩到 100 条；
+- Ragas（Context Recall / Faithfulness）与 Langfuse 尚未接入；
+- 真实 LLM 延迟偏高，且个别小语种请求会触发超时降级；
+- 审批金额阈值未做币种换算，跨币种退款可能误触发人工审批。
+
+---
+
+## 7. 待办 / 技术债
 
 - [x] **引入 Alembic**（P5 前置已完成）：`alembic/` 迁移目录 + `0001_baseline_orders` / `0002_approval_requests`；新增表 / 列不再手工 ALTER
 - [x] **配置 `pytest-asyncio`**（已完成）：`pyproject.toml` 设置了 `asyncio_mode = "auto"` 与 `asyncio_default_fixture_loop_scope = "function"`，测试中无需再写 `@pytest.mark.asyncio`
@@ -191,7 +315,7 @@ ALTER TABLE orders
 
 ---
 
-## 7. 排障 CheckList
+## 8. 排障 CheckList
 
 1. 
 2. 

@@ -183,16 +183,20 @@ graph LR
 
 ## P6 · 评估与可观测 🔶（检索评估已完成，Ragas / Langfuse 待补）
 
+> 指标定义、数据集 schema、评估脚本与复现命令见 [`docs/TECHNICAL_NOTES.md`](TECHNICAL_NOTES.md) 第 6 节。
+
 - [x] 离线检索评估脚本（Recall@K / MRR）：`evals/retrieval_eval.py` + `evals/retrieval_cases.json`
   - 语料：7 份 PDF、20 个片段；用例：34 条（中文 + 英 / 德 / 马来 / 日跨语言）
   - 哈希向量基线：`Recall@3=0.941`、`MRR@3=0.833`、`Recall@1=0.765`
   - 真实 embedding 对比（DashScope `text-embedding-v4`）：`Recall@3=0.971`、`MRR@3=0.971`、`Recall@1=0.971`
   - 剩余失败用例：`en-fan-tilt`（倾倒保护未进入 Top-3）
   - 支持离线（EphemeralClient）与 `--live`（Chroma 服务）两种模式
-- [ ] 构建 100 条跨平台多语言仿真工单数据集
+- [ ] 构建 100 条跨平台多语言仿真工单数据集（20 条种子已落地：`evals/agent_cases.json` + `evals/agent_cases.py`）
 - [ ] Ragas 评估脚本（Context Recall / Faithfulness）
 - [x] 运行时指标采集：P95 延迟 / 工具调用成功率 / 护栏通过率（`app/core/metrics.py` + `GET /api/metrics`）
-- [ ] 工具调用准确率（需标注仿真工单数据集，与预期工具比对）
+- [x] 工具调用准确率评估脚本：`evals/agent_eval.py`（20 条种子基线：意图 / 工具 / 审批 95%，禁止工具违规 0%，文档召回 100%；1 条马来语退货用例 LLM 超时）
+  - 运行：`python -m evals.agent_eval --progress --skip-policy-llm`
+  - `--skip-policy-llm` 只跳过 Policy LLM 审查以缩短耗时，不影响意图 / 工具 / 审批判定
 - [ ] Langfuse 接入（Trace / Token / Latency）
 - [ ] CI 中跑评估并输出对比报告
 

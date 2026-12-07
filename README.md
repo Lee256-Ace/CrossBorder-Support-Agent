@@ -125,6 +125,8 @@ graph TD
 ## 📊 4. 量化评估体系 (Agent & RAG Evaluation)
 
 > **当前状态：** 已提供离线检索评估（Recall@K / MRR，见 `evals/`），语料 20 个片段、34 条用例（含英 / 德 / 马来 / 日跨语言查询）。哈希向量基线为 `Recall@3=0.941`、`MRR@3=0.833`；切换 DashScope `text-embedding-v4` 后为 `Recall@3=0.971`、`MRR@3=0.971`。下表为接入 Ragas 后的目标指标，尚未实测。
+>
+> **Agent 实测基线（20 条仿真工单种子）：** 身份核验 100%、意图 100%、工具调用 100%、禁止工具违规 0%、审批判定 100%、RAG 文档召回 100%（6 条），失败 0 条；平均耗时 18.8s、P95 40.8s。此前唯一失败的马来语退货用例已由 `order_agent` 超时降级兜底修复。复现：`python -m evals.agent_eval --progress --skip-policy-llm`。详细设计见 [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md) 第 6 节。
 
 为避免“凭感觉调 Prompt”，项目计划集成自动化评估流水线，使用 **Ragas** 与自定义业务数据集（100 条跨平台仿真多语言工单）进行基准测试：
 
@@ -165,7 +167,7 @@ CrossBorder-Support-Agent/
 │   ├── schemas/                # UnifiedOrder / UnifiedMessage / ShipmentEvent
 │   ├── services/               # 订单解析、审批工单、告警
 │   └── main.py                 # FastAPI 异步入口与路由注册
-├── evals/                      # 离线检索评估（Recall@K / MRR）+ 评估用例；Ragas 待补
+├── evals/                      # 检索评估（Recall@K / MRR）+ 20 条仿真工单评估；Ragas 待补
 ├── data/manuals/               # 示例多 SKU 产品 PDF 说明书
 ├── alembic/                    # 数据库迁移
 ├── tests/                      # 单元 / 接口 / 图 / RAG / 评估测试

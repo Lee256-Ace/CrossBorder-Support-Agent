@@ -41,7 +41,7 @@
 
 ## 4. 当前项目状态
 
-**阶段：P6 评估与可观测（P0–P5 核心完成，P6.1 检索评估与运行时指标采集已完成）**
+**阶段：P6 评估与可观测（P0–P5 核心完成，P6.1 检索评估、运行时指标与 20 条仿真工单评估已完成）**
 
 已具备：
 
@@ -57,8 +57,8 @@
 - HITL 审批：`approval_requests` 落库、`GET /api/approvals/pending`、`POST /api/approvals/{thread_id}/resume`；
 - `POST /api/chat`：仿真对话入口，串起完整图链路；支持 `conversation_id` 多轮会话（PostgreSQL Checkpointer，不可用时降级为无状态）；
 - Alembic 迁移、trace_id、统一错误响应与 JSON 日志；`GET /api/metrics` 采集 P95 / 工具成功率 / 护栏通过率；
-- `evals/`：离线检索评估（Recall@K / MRR），20 个片段 / 34 条用例（含跨语言）；真实 embedding A/B 已跑通；
-- `tests/`：适配器、Agent、RAG、护栏、审批、接口与 LLM 配置共 217 个用例；
+- `evals/`：离线检索评估（Recall@K / MRR），20 个片段 / 34 条用例（含跨语言）；20 条仿真工单评估（意图 / 工具 / 审批 / 文档召回）；真实 embedding A/B 已跑通；
+- `tests/`：适配器、Agent、RAG、护栏、审批、指标、评估与接口共 231 个用例；
 - Docker Compose 编排 PostgreSQL 与 Chroma；
 - langchain-openai（OpenAI 兼容接口）的 LLM 客户端，惰性初始化（`get_llm()`）。
 
