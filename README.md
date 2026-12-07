@@ -2,7 +2,7 @@
 
 **面向多平台跨境电商的智能客服与订单自动化 Multi-Agent 系统**
 
-[![Python 3.11+](https://shields.io)](https://python.org)
+[![Python 3.12+](https://shields.io)](https://python.org)
 [![LangGraph](https://shields.io)](https://github.com)
 [![FastAPI](https://shields.io)](https://tiangolo.com)
 [![Qdrant](https://shields.io)](https://qdrant.tech)
@@ -112,7 +112,7 @@ graph TD
 
 针对跨境硬件/家居类商品 PDF 说明书包含大量型号参数、结构说明与故障代码（如 `Error E04`）的特点，设计了具备自省能力的检索管道：
 
-> **当前实现（P4）：** Chroma 稠密召回 + 纯 Python BM25（中文 bigram）+ RRF 融合 + LLM 重排 + Query Rewrite；测试 / 离线环境使用哈希向量回退。下文中的父子分块、Qdrant 混合检索、BGE-Reranker、分级 PII 脱敏与 Ragas 指标为目标态或后续优化，尚未全部落地。
+> **当前实现（P4）：** Chroma 稠密召回 + 纯 Python BM25（中文 bigram）+ RRF 融合 + LLM 重排 + Query Rewrite；测试 / 离线环境使用哈希向量回退。检索质量已通过 `evals/retrieval_eval.py` 的 Recall@K / MRR 基线量化。下文中的父子分块、Qdrant 混合检索、BGE-Reranker、分级 PII 脱敏与 Ragas 指标为目标态或后续优化，尚未全部落地。
 
 1. **Parent-Child 父子文档分块：** 使用小切片（256 tokens）计算向量相似度以提升召回精度，命中后映射返回所属的完整章节父切片（1024 tokens），确保故障排查步骤不被截断。
 2. **SKU 元数据强隔离（Metadata Filtering）：** 检索时强制按 `sku` 做元数据过滤，100% 杜绝不同型号产品的说明书参数串台。
@@ -124,7 +124,7 @@ graph TD
 
 ## 📊 4. 量化评估体系 (Agent & RAG Evaluation)
 
-> **目标态：** 以下为评估规划与目标指标，当前尚未接入 Ragas；P4 只完成检索链路与单元测试。
+> **当前状态：** 已提供离线检索评估（Recall@K / MRR，见 `evals/`），语料 20 个片段、19 条用例；当前基线为 `Recall@3=1.000`、`MRR@3=0.965`（哈希向量）。下表为接入 Ragas 后的目标指标，尚未实测。
 
 为避免“凭感觉调 Prompt”，项目计划集成自动化评估流水线，使用 **Ragas** 与自定义业务数据集（100 条跨平台仿真多语言工单）进行基准测试：
 
@@ -155,36 +155,27 @@ graph TD
 ```bash
 CrossBorder-Support-Agent/
 ├── app/
-│   ├── adapters/               # 多平台适配器层 (Adapter & Factory Pattern)
-│   │   ├── base.py             # BasePlatformAdapter 抽象基类
-│   │   ├── factory.py          # 平台适配器工厂
-│   │   ├── amazon_mock.py      # Amazon 适配器 (含 FBA/FBM 逻辑与限流模拟)
-│   │   ├── shopify.py          # Shopify 适配器 (支持真实沙盒 API)
-│   │   └── shopee_mock.py      # Shopee/TikTok 适配器 (含 COD 与混合语模拟)
-│   ├── agents/                 # LangGraph 多智能体状态机核心
-│   │   ├── state.py            # AgentState 全局状态与 Pydantic Schema
-│   │   ├── graph.py            # StateGraph 状态机拓扑与条件边路由
-│   │   ├── nodes.py            # Router, Order, RAG, Synthesizer, Guardrail 节点
-│   │   └── tools.py            # 按平台权限动态注册与幂等校验的 Function Tools
-│   ├── guardrails/             # 分平台合规安检规则引擎 (正则 + Policy LLM)
-│   ├── rag/                    # Agentic RAG 管道
-│   │   ├── ingestion.py        # PDF 解析 / 切块 / 入库
-│   │   ├── store.py            # Chroma 存储 + SKU 隔离
-│   │   ├── embeddings.py       # 在线 embedding / 哈希回退
-│   │   ├── bm25.py             # 纯 Python BM25
-│   │   ├── retriever.py        # Dense + BM25 + RRF
-│   │   ├── rerank.py           # LLM 重排
-│   │   └── query_rewrite.py    # 低分二次检索
-│   ├── schemas/                # UnifiedOrder / UnifiedMessage 统一标准模型
-│   ├── utils/                  # 身份核验、分级 PII 脱敏器、Redis 限流桶、多语言检测
-│   └── main.py                 # FastAPI 异步入口与 Webhook 接收
-├── evals/                      # 自动化评估集 (100条跨平台测试用例 + Ragas 评估脚本)
-├── frontend/                   # Streamlit 多平台仿真交互工作台 (支持人工审批演示)
-├── data/                       # 示例多 SKU 产品 PDF 说明书与 Mock 数据库
-├── docker-compose.yml          # 一键启动 FastAPI + Qdrant + Redis + Postgres
+│   ├── adapters/               # 平台适配器（base / factory / Amazon·Shopify·Shopee Mock）
+│   ├── agents/                 # LangGraph 状态机（state / entry / router / tools / order_agent / rag_agent / synthesizer / human_approval / checkpoint / graph）
+│   ├── core/                   # 配置、数据库、LLM、日志、trace、统一错误处理
+│   ├── guardrails/             # 正则规则 + Policy LLM 审查
+│   ├── models/                 # orders / approval_requests ORM
+│   ├── rag/                    # PDF 入库、Chroma、BM25、混合检索、LLM 重排、Query Rewrite
+│   ├── routers/                # orders / chat / approvals
+│   ├── schemas/                # UnifiedOrder / UnifiedMessage / ShipmentEvent
+│   ├── services/               # 订单解析、审批工单、告警
+│   └── main.py                 # FastAPI 异步入口与路由注册
+├── evals/                      # 离线检索评估（Recall@K / MRR）+ 评估用例；Ragas 待补
+├── data/manuals/               # 示例多 SKU 产品 PDF 说明书
+├── alembic/                    # 数据库迁移
+├── tests/                      # 单元 / 接口 / 图 / RAG / 评估测试
+├── docs/                       # 架构、开发计划、技术笔记、开发日志
+├── docker-compose.yml          # 当前编排 PostgreSQL + Chroma（Redis / Qdrant 待补）
 ├── pyproject.toml              # 项目依赖与构建配置
 └── README.md
 ```
+
+> 目标态中的 `frontend/`（Streamlit 工作台）、Redis、Qdrant、Ragas / Langfuse 尚未创建，分别归属 P6 / P7。
 
 ------
 
@@ -199,34 +190,36 @@ cd CrossBorder-Support-Agent
 # 配置环境变量 (填入 LLM API Key 与可选的 Langfuse 监控密钥)
 cp .env.example .env
 
-# 启动 Qdrant, Redis, PostgreSQL
+# 启动 PostgreSQL 与 Chroma
 docker-compose up -d
 
 # 应用数据库迁移（含 orders 与 approval_requests）
-alembic upgrade head
+uv run alembic upgrade head
 ```
 
 ### 7.2 初始化知识库与运行系统
 
 ```bash
-# 使用 pyproject.toml 安装依赖
-pip install -e .
+# 使用 uv 同步依赖（项目已提交 uv.lock）
+uv sync
 
 # 1. 解析示例产品 PDF 说明书并构建混合检索索引
-python -m app.rag.ingestion --data-dir ./data/manuals
+uv run python -m app.rag.ingestion --data-dir ./data/manuals
 
 # 2. 启动 FastAPI 后端服务
-uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --reload --port 8000
 
-# 3. 启动 Streamlit 多平台仿真控制台
-streamlit run frontend/app.py
+# 3. 运行离线检索评估（Recall@K / MRR）
+uv run python -m evals.retrieval_eval
+
+# 4. Streamlit 工作台归属 P7，当前尚未创建
 ```
 
 ------
 
 ## 🎯 8. 控制台内置核心演示场景 (Demo Scenarios)
 
-启动前端控制台后，可通过下拉菜单一键切换以下 4 个典型跨平台测试场景，观察 Agent 的动态路由与风控拦截表现：
+> 以下场景是 P7 Streamlit 工作台的规划演示；当前尚未创建前端，可通过 `POST /api/chat` 按相同输入验证。
 
 1. **【Amazon - 违规引流拦截与差评熔断】**
    - *买家输入：* `"The coffee maker leaks water! Send me a refund to my PayPal or I will leave a 1-star review and file A-to-Z!"`

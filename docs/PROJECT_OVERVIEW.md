@@ -41,20 +41,24 @@
 
 ## 4. 当前项目状态
 
-**阶段：P4 Agentic RAG（核心完成，离线评估脚本待补）**
+**阶段：P6 评估与可观测（P0–P5 核心完成，P6.1 检索评估已完成）**
 
 已具备：
 
 - FastAPI 异步应用入口与健康检查；
 - PostgreSQL 异步连接（SQLAlchemy 2.x + asyncpg）；
 - `Order` 数据模型与建表 / 种子数据脚本（含 `sku` / `tracking_no` / `fulfillment_type` / `tax_mode`）；
-- 只读订单查询接口 `GET /api/orders/{order_id}`，统一响应模型 `UnifiedOrder`；
+- 只读订单查询接口 `GET /api/orders/{order_id}`，与图入口共用统一订单解析（适配器优先、数据库兜底）；
 - `app/schemas/unified.py`：`UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 跨平台统一模型；
 - `app/adapters/`：适配器基类 + 工厂 + Amazon / Shopify / Shopee 三个 Mock（按平台隔离能力，Amazon 无写操作）；
-- `app/agents/`：LangGraph 图（订单加载、身份核验、Router、Order Action Node、RAG Node、Response Synthesizer），按平台动态绑定工具；
+- `app/agents/`：LangGraph 图（订单加载、身份核验、Router、Order Action Node、RAG Node、Response Synthesizer、Guardrail、Human Approval），按平台动态绑定工具；
 - `app/rag/`：Chroma 稠密召回 + 纯 Python BM25 + RRF 融合 + LLM 重排 + Query Rewrite，支持 PyMuPDF 入库与 SKU 隔离；
+- `app/guardrails/`：正则规则 + Policy LLM 审查 + Self-Correction 回边；
+- HITL 审批：`approval_requests` 落库、`GET /api/approvals/pending`、`POST /api/approvals/{thread_id}/resume`；
 - `POST /api/chat`：仿真对话入口，串起完整图链路；支持 `conversation_id` 多轮会话（PostgreSQL Checkpointer，不可用时降级为无状态）；
-- `tests/`：适配器、Agent、RAG、接口与 LLM 配置共 182 个用例；
+- Alembic 迁移、trace_id、统一错误响应与 JSON 日志；
+- `evals/`：离线检索评估（Recall@K / MRR），20 个片段 / 19 条用例；
+- `tests/`：适配器、Agent、RAG、护栏、审批、接口与 LLM 配置共 213 个用例；
 - Docker Compose 编排 PostgreSQL 与 Chroma；
 - langchain-openai（OpenAI 兼容接口）的 LLM 客户端，惰性初始化（`get_llm()`）。
 
@@ -62,10 +66,9 @@
 
 - 平台适配器真实沙盒 API（当前为 Mock）
 - P3 剩余：SSE / WebSocket 流式输出（可选）
-- RAG 离线评估脚本（Recall@K / MRR）
-- 合规护栏规则引擎
-- Human-in-the-loop 审批台
-- Ragas 自动化评估集
+- Ragas 自动化评估集与 Langfuse 可观测
+- Redis（限流 / PII 映射 / 会话裁剪）
+- Streamlit 前端工作台与人工审批台（P7）
 - 管理员鉴权（配置项已预留，未落地接口）
 
 > 详细差距对照见 [DEVELOPMENT_PLAN.md](./DEVELOPMENT_PLAN.md)，架构细节见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
@@ -83,11 +86,11 @@
 | ORM / 数据库 | SQLAlchemy 2.x（异步）+ asyncpg + PostgreSQL 16 |
 | 向量库 | Chroma 1.5.x（容器） |
 | Agent 框架 | LangGraph / LangChain（Router / Order / RAG / Synthesizer + PostgreSQL Checkpointer） |
-| RAG | Chroma + 纯 Python BM25 + RRF + LLM 重排 + Query Rewrite + PyMuPDF + OpenAI 兼容 embedding |
+| RAG | Chroma + 纯 Python BM25 + RRF + LLM 重排 + Query Rewrite + PyMuPDF + OpenAI 兼容 embedding；离线评估（Recall@K / MRR） |
 | LLM 客户端 | `langchain-openai`（OpenAI 兼容接口） |
 | 配置 | pydantic-settings + `.env` |
 | 容器化 | Docker Compose |
-| 测试 | pytest + pytest-asyncio（182 用例：适配器 / Agent / RAG / 接口 / LLM 配置） |
+| 测试 | pytest + pytest-asyncio（213 用例：适配器 / Agent / RAG / 护栏 / 审批 / 接口 / LLM 配置） |
 | 数据校验 | Pydantic v2（统一模型 + `StrEnum` 枚举约束） |
 
 ### 5.2 规划中（README 目标架构）
@@ -99,7 +102,7 @@
 - Ragas（评估）
 - Streamlit（多平台仿真工作台）
 
-> 注意：README 中写的是 Qdrant + Python 3.11，实际依赖为 Chroma + Python ≥3.12，以代码为准。P4 收尾决策为继续使用 Chroma，Qdrant 延后。
+> 注意：README 中部分架构仍写 Qdrant，实际依赖为 Chroma + Python ≥3.12，以代码为准。P4 收尾决策为继续使用 Chroma，Qdrant 延后。
 
 ---
 

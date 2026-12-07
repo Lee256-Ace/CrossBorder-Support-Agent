@@ -23,9 +23,9 @@ graph LR
 | P1 | 订单查询 MVP                | ✅ 核心完成（待补 1 项: 分页列表）    |
 | P2 | 统一模型与平台适配器              | ✅ 核心完成（真实沙盒待补）    |
 | P3 | LangGraph 多 Agent 编排    | ✅ 核心完成（SSE 可选）    |
-| P4 | Agentic RAG             | 🔶 核心完成（离线评估脚本待补） |
+| P4 | Agentic RAG             | ✅ 核心完成             |
 | P5 | 合规护栏与 Human-in-the-loop | ✅ 核心完成             |
-| P6 | 评估与可观测                  | ⬜ 未开始             |
+| P6 | 评估与可观测                  | 🔶 进行中（检索评估已完成，Ragas / Langfuse 待补） |
 | P7 | 前端与部署                   | ⬜ 未开始             |
 
 > 状态口径：✅ 表示该阶段**验收标准已达成**，不代表清单全部完成；未勾选项均为主动顺延，已标注归属阶段。
@@ -124,19 +124,19 @@ graph LR
 
 ***
 
-## P4 · Agentic RAG 🔶（核心完成，离线评估脚本待补）
+## P4 · Agentic RAG ✅
 
 - [x] `app/rag/ingestion.py`：PyMuPDF 解析 PDF → 按段落 / 长度切块（800 / 100）→ 写入 Chroma
 - [x] `app/rag/retriever.py`：Chroma 稠密召回 + 纯 Python BM25（中文 bigram）+ RRF 融合
 - [x] SKU 元数据强隔离（Dense 与 BM25 均按 SKU 过滤）
 - [x] LLM 重排阈值（`RAG_RERANK_THRESHOLD=0.45`）+ Query Rewrite 二次检索
 - [x] 检索失败诚实兜底（禁止编造排查步骤）
-- [ ] 离线检索评估脚本（Recall@K / MRR）→ **顺延至 P6**
+- [x] 离线检索评估脚本（Recall@K / MRR）→ **P6.1 已完成**：`evals/retrieval_eval.py`
 - [x] 真实 PDF + 德语 E04 检索测试（`tests/test_rag_retriever.py`，覆盖 SKU 隔离）
 
 **验收标准**：德语 E04 报错查询命中 `SKU-CM200` 对应故障树章节，且不串其他型号。
 
-> 现状：德语 E04 + 真实 PDF 已由测试覆盖；P4 仍标 🔶，唯一未完成项是离线评估脚本（顺延 P6）。
+> 现状：德语 E04 + 真实 PDF 已由测试覆盖；离线检索评估已在 P6.1 补齐，P4 清单全部完成。
 
 **P4 收尾决策（2026-12-05）**
 
@@ -181,8 +181,12 @@ graph LR
 
 ***
 
-## P6 · 评估与可观测 ⬜
+## P6 · 评估与可观测 🔶（检索评估已完成，Ragas / Langfuse 待补）
 
+- [x] 离线检索评估脚本（Recall@K / MRR）：`evals/retrieval_eval.py` + `evals/retrieval_cases.json`
+  - 语料：7 份 PDF、20 个片段；用例：19 条（中 / 英 / 德）
+  - 当前基线（哈希向量）：`Recall@3=1.000`、`MRR@3=0.965`、`Recall@1=0.947`
+  - 支持离线（EphemeralClient）与 `--live`（Chroma 服务）两种模式
 - [ ] 构建 100 条跨平台多语言仿真工单数据集
 - [ ] Ragas 评估脚本（Context Recall / Faithfulness）
 - [ ] 工具调用准确率 / 合规率 / P95 延迟指标采集
@@ -190,6 +194,8 @@ graph LR
 - [ ] CI 中跑评估并输出对比报告
 
 **验收标准**：输出 README 中五项指标的实测数值并与基线对比。
+
+> 现状：检索层已具备可重复的离线基线；其余指标依赖 Ragas / Langfuse 接入。
 
 ***
 

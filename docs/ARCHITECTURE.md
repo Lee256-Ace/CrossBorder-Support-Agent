@@ -52,22 +52,24 @@ graph LR
 | 数据库迁移 | [alembic/](../alembic/) | Alembic 基线迁移（orders / approval_requests），幂等 DDL | ✅ |
 | 平台适配器 | [app/adapters/](../app/adapters/)（base / factory / Amazon·Shopify·Shopee Mock） | 屏蔽异构平台差异、按平台隔离能力 | ✅ |
 | Agent 编排 | [app/agents/](../app/agents/)（state / entry / router / tools / order_agent / rag_agent / synthesizer / human_approval / graph） | LangGraph 状态机：订单加载 + 身份核验 + Router 条件边 + Order 动态工具 + 真实 RAG + HITL 挂起 | ✅ |
-| RAG | [app/rag/](../app/rag/)（store / embeddings / bm25 / retriever / rerank / query_rewrite / ingestion） | Chroma 稠密 + BM25 + RRF + LLM 重排 + Query Rewrite；离线评估待补 | 🔶 |
+| RAG | [app/rag/](../app/rag/)（store / embeddings / bm25 / retriever / rerank / query_rewrite / ingestion） | Chroma 稠密 + BM25 + RRF + LLM 重排 + Query Rewrite；离线评估见 `evals/` | ✅ |
 | 护栏 | [app/guardrails/](../app/guardrails/)（rules / policy / node） | 正则硬拦截 + Policy LLM 审查 + Self-Correction 回边 | ✅ |
-| 审批服务 | [app/services/approvals.py](../app/services/approvals.py) / [alerts.py](../app/services/alerts.py) | 工单持久化与 Webhook 告警 | ✅ |
+| 审批服务 | [app/services/orders.py](../app/services/orders.py) / [approvals.py](../app/services/approvals.py) / [alerts.py](../app/services/alerts.py) | 统一订单解析（适配器优先 + 数据库兜底）、工单持久化与 Webhook 告警 | ✅ |
 | 可观测基础 | [app/core/trace.py](../app/core/trace.py) / [errors.py](../app/core/errors.py) / [logging.py](../app/core/logging.py) | trace\_id、统一错误响应、JSON 日志 | ✅ |
 | Schema | [app/schemas/unified.py](../app/schemas/unified.py) | `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 统一模型 | ✅ |
-| 评估 | `evals/`（未创建） | Ragas 流水线 | ⬜ |
+| 评估 | [evals/](../evals/)（retrieval_eval.py / retrieval_cases.json） | 离线检索评估（Recall@K / MRR）；Ragas 与可观测指标待补 | 🔶 |
 | 前端 | `frontend/`（未创建） | Streamlit 仿真工作台 | ⬜ |
 
 ### 1.2 请求链路（订单查询）
 
 ```
-GET /api/orders/ORD-1001
+GET /api/orders/{order_id}[?platform=shopify]
   └─ FastAPI 依赖注入 get_db() → 创建 AsyncSession
-       └─ select(Order).where(Order.order_id == order_id)
-            └─ asyncpg → PostgreSQL
-                 └─ 命中返回 UnifiedOrder 全量字段（金额字段为 paid_amount）；未命中抛 404
+       └─ services.orders.resolve_order()
+            1) 平台适配器（Amazon / Shopify / Shopee Mock）
+            2) orders 表兜底：select(Order).where(order_id=...)
+                 └─ asyncpg → PostgreSQL
+                 └─ 命中返回 UnifiedOrder；两处都未命中抛 404
   └─ finally: await session.close()
 ```
 
@@ -75,7 +77,7 @@ GET /api/orders/ORD-1001
 
 ## 2. 数据模型
 
-### 2.1 `orders` 表（当前唯一表）
+### 2.1 `orders` 表（业务订单）
 
 | 字段 | 类型 | 约束 | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -285,6 +287,6 @@ PDF → PyMuPDF 逐页提取 → 按段落 / 长度切块（800 / 100）→ Chro
 7. **`shopify.py` 写操作仍为 Mock**：改地址 / 取消订单 / 挽留评估 / 发券方法已实现，但返回 `simulated: true`，不触达真实平台；真实沙盒 API 待补。
 8. ~~Agent 图未接入 HTTP 入口~~ —— 已接入 `POST /api/chat`，并新增 `load_order` / `verify_identity` 节点与 LLM 超时配置；P3 的 `Response Synthesizer` 与 PostgreSQL Checkpointer 也已落地（数据库不可用时降级为无状态），仅剩 SSE/WebSocket 流式输出为可选增量。
 9. **对话历史未做窗口截断**：Checkpointer 会累积完整消息历史。P4 未引入 Redis；后续优先用 Checkpointer + 消息窗口裁剪，Redis 留给 P5 限流 / PII 映射。
-10. **P4 离线评估缺失**：Recall@K / MRR 脚本尚未实现，已顺延至 P6。
+10. ~~**P4 离线评估缺失**~~ —— 已由 `evals/retrieval_eval.py` 补齐：20 个片段 / 19 条用例，输出 Recall@K 与 MRR；Ragas 指标仍待 P6 后续接入。
 11. **无 Checkpointer 时 HITL 不可用**：服务降级为无状态图时无法持久化断点，`human_approval` 直接按拒绝处理；生产环境需保证 PostgreSQL Checkpointer 可用。
 12. **Redis 令牌桶限流未实现**：P5 仅完成护栏与 HITL，限流作为后续增量。

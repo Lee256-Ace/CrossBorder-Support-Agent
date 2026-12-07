@@ -183,7 +183,7 @@ ALTER TABLE orders
 - [ ] **`shopify.py` 接真实沙盒 API**：当前为 Mock，写操作方法（改地址 / 取消订单 / 发券）待真实沙盒 API 替换
 - [ ] **OpenAPI 仍暴露 `customer_email_suffix`**：`response_model_exclude` 只影响运行时响应，不影响 schema；待引入鉴权时拆分对外 DTO
 - [ ] **Mock 数据迁出代码**：三个适配器的 `_RAW_ORDERS` 目前内联在模块里，后续可移到 `data/` 或测试 fixture
-- [ ] **RAG 离线评估**：Recall@K / MRR 脚本尚未实现（P6）
+- [x] **RAG 离线评估**：已实现 `evals/retrieval_eval.py`（Recall@K / MRR），默认 EphemeralClient + 哈希向量，支持 `--live` 对比线上 Chroma
 - [ ] **BM25 索引缓存**：当前按查询构建；规模增大后按 `(collection, sku)` 缓存
 - [ ] **Qdrant 迁移**：触发条件见 `DEVELOPMENT_PLAN.md` P4 收尾决策
 - [ ] **会话窗口裁剪**：P4 未引入 Redis；优先在 chat 入口保留最近 N 条消息，Redis 留给 P5 限流 / PII 映射
