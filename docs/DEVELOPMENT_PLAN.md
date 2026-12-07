@@ -2,7 +2,7 @@
 
 > 分阶段推进，每阶段以「可运行 + 可验证」为验收标准。
 
----
+***
 
 ## 0. 总体路线
 
@@ -17,20 +17,20 @@ graph LR
     P6 --> P7[P7 前端与部署]
 ```
 
-| 阶段 | 主题 | 状态 |
-| :--- | :--- | :--- |
-| P0 | 基础设施与工程骨架 | ✅ 核心完成（待补 3 项） |
-| P1 | 订单查询 MVP | ✅ 核心完成（待补 2 项） |
-| P2 | 统一模型与平台适配器 | ✅ 核心完成（真实沙盒待补） |
-| P3 | LangGraph 多 Agent 编排 | ✅ 核心完成（SSE 可选） |
-| P4 | Agentic RAG | 🔶 核心完成（离线评估脚本待补） |
-| P5 | 合规护栏与 Human-in-the-loop | ⬜ 未开始 |
-| P6 | 评估与可观测 | ⬜ 未开始 |
-| P7 | 前端与部署 | ⬜ 未开始 |
+| 阶段 | 主题                      | 状态                |
+| :- | :---------------------- | :---------------- |
+| P0 | 基础设施与工程骨架               | ✅ 核心完成（待补 1 项: Redis 限流）    |
+| P1 | 订单查询 MVP                | ✅ 核心完成（待补 1 项: 分页列表）    |
+| P2 | 统一模型与平台适配器              | ✅ 核心完成（真实沙盒待补）    |
+| P3 | LangGraph 多 Agent 编排    | ✅ 核心完成（SSE 可选）    |
+| P4 | Agentic RAG             | 🔶 核心完成（离线评估脚本待补） |
+| P5 | 合规护栏与 Human-in-the-loop | ✅ 核心完成             |
+| P6 | 评估与可观测                  | ⬜ 未开始             |
+| P7 | 前端与部署                   | ⬜ 未开始             |
 
 > 状态口径：✅ 表示该阶段**验收标准已达成**，不代表清单全部完成；未勾选项均为主动顺延，已标注归属阶段。
 
----
+***
 
 ## 阶段收尾检查（所有阶段通用）
 
@@ -42,9 +42,9 @@ graph LR
 
 > 背景：测试全绿只证明「已实现的没有坏」，不证明「该有的都有了」。缺失的接线、悬空字段与未做入口不会让任何测试变红，只能靠本检查发现。
 
----
+***
 
-## P0 · 基础设施与工程骨架 ✅（核心完成，3 项待补）
+## P0 · 基础设施与工程骨架 ✅（核心完成，1 项待补）
 
 - [x] `pyproject.toml` 依赖声明（FastAPI / SQLAlchemy / LangGraph / Chroma 等）
 - [x] `pydantic-settings` 统一配置，支持 `.env`
@@ -52,28 +52,28 @@ graph LR
 - [x] Docker Compose：PostgreSQL 16 + Chroma 1.5.9，数据卷持久化
 - [x] FastAPI 入口与 `/api/health`
 - [x] 补齐 `.env.example`
-- [ ] Docker Compose 增加 Redis 服务 → **顺延至 P5**（令牌桶限流）；会话窗口裁剪优先用 Checkpointer + 消息窗口，不依赖 Redis
-- [ ] 引入 Alembic 迁移目录，替代 `create_all` → **改挂 P5 前置**（P2 扩表已产生手工 ALTER 痛点；P5 审批表前必须落地）
-- [ ] 统一日志（structlog 或 logging JSON 格式） → **改挂 P5 前置 / P6 可观测**（与 trace_id、错误响应一并落地）
+- [ ] Docker Compose 增加 Redis 服务 → **顺延至 P5 后续增量**（令牌桶限流）；会话窗口裁剪优先用 Checkpointer + 消息窗口，不依赖 Redis
+- [x] 引入 Alembic 迁移目录，替代 `create_all` → **P5 前置已完成**：`alembic/versions/0001_baseline_orders.py`、`0002_approval_requests.py`
+- [x] 统一日志（logging JSON 格式） → **P5 前置已完成**：`app/core/logging.py`，日志行携带 trace\_id
 - [x] 配置 `pytest-asyncio` 的 `asyncio_mode = auto`（含 `asyncio_default_fixture_loop_scope`，已移除显式 marker；另配置 `pythonpath = ["."]` 使裸 `pytest` 可直接 import `app`）
 
 **验收标准**：`docker compose up -d` + `uvicorn` 启动后 `/api/health` 返回 200。
 
----
+***
 
-## P1 · 订单查询 MVP ✅（核心完成，2 项待补）
+## P1 · 订单查询 MVP ✅（核心完成，1 项待补）
 
-- [x] `Order` 模型（order_id / platform / status / paid_amount 等）
+- [x] `Order` 模型（order\_id / platform / status / paid\_amount 等）
 - [x] `GET /api/orders/{order_id}` 只读接口
 - [x] `init_db.py` 建表 + 种子数据
 - [x] 修复 `init_db.py` 中 "MySQL" 错误文案（随 `39652cd` 完成）
 - [x] 补充接口单测（`tests/test_orders_api.py`，httpx AsyncClient + 真实 PostgreSQL 事务回滚，7 用例）
 - [ ] 增加分页列表接口 `GET /api/orders` → **非阻塞增量，按需排期**
-- [ ] 统一错误响应结构（`code` / `message` / `trace_id`） → **改挂 P5 前置**（与 trace_id 日志体系一并落地）
+- [x] 统一错误响应结构（`code` / `message` / `trace_id`） → **P5 前置已完成**：`app/core/errors.py` + `TraceIdMiddleware`
 
 **验收标准**：查询 `ORD-1001` 返回 `UnifiedOrder` 全量字段（金额字段为 `paid_amount`，number 类型，不含 `customer_email_suffix`）；不存在返回 404。
 
----
+***
 
 ## P2 · 统一模型与平台适配器 ✅（核心完成，真实沙盒待补）
 
@@ -91,11 +91,11 @@ graph LR
 
 **验收标准**：三种 mock 订单经 Factory 转换后字段结构完全一致。（已由 `test_field_structure_is_identical_across_platforms` 覆盖）
 
-> 技术债：`orders` 加列采用手工 `ALTER TABLE`（`create_all` 不会修改已有表），待引入 Alembic 后收敛，详见 TECHNICAL_NOTES.md 第 6 节。
+> 技术债：`orders` 加列采用手工 `ALTER TABLE`（`create_all` 不会修改已有表），待引入 Alembic 后收敛，详见 TECHNICAL\_NOTES.md 第 6 节。
 
 **验收标准**：三种 mock 订单经 Factory 转换后字段结构完全一致。
 
----
+***
 
 ## P3 · LangGraph 多 Agent 编排 ✅
 
@@ -106,7 +106,7 @@ graph LR
 - [x] `app/agents/tools.py`：按平台注册 `StructuredTool`，写操作幂等键由工具层确定性生成
 - [x] `Response Synthesizer`：统一回复出口（语种一致透传，不一致时改写；失败沿用草稿）
 - [x] 订单加载 / 身份核验节点：`load_order` 按平台 + 订单号拉单，`verify_identity` 比对邮箱后缀，失败短路 END
-- [x] 图接入 HTTP 入口：`POST /api/chat`（platform / order_id / message / buyer_email_suffix）
+- [x] 图接入 HTTP 入口：`POST /api/chat`（platform / order\_id / message / buyer\_email\_suffix）
 - [x] PostgreSQL Checkpointer（`AsyncPostgresSaver`）：启动建表，数据库不可用时降级为无状态
 - [x] LLM 显式超时与重试：`LLM_TIMEOUT_SECONDS=15`、`LLM_MAX_RETRIES=1`
 - [ ] SSE / WebSocket 流式输出（可选）
@@ -122,7 +122,7 @@ graph LR
 - [x] 状态字段生产者：P3 范围内齐全；`retrieved_docs` 已在 P4 由 `rag_agent` 写入，`critique` 仍归 P5
 - [x] 多轮会话：同一 `conversation_id` 从检查点恢复，第二轮可不再传核验信息（真实 HTTP 已验证）
 
----
+***
 
 ## P4 · Agentic RAG 🔶（核心完成，离线评估脚本待补）
 
@@ -145,21 +145,41 @@ graph LR
 - **重排**：当前用 LLM 结构化打分替代 BGE-Reranker（本地模型下载不可行）；BGE 仍为后续优化项。
 - **会话裁剪**：P4 未引入 Redis；优先用 Checkpointer + 消息窗口裁剪，Redis 留给 P5 限流 / PII 映射。
 
----
+***
 
-## P5 · 合规护栏与 HITL ⬜
+## P5 · 合规护栏与 HITL ✅
 
-- [ ] `app/guardrails/rules.py`：URL / 邮箱 / WhatsApp / PayPal / 诱导好评正则规则
-- [ ] `app/guardrails/policy.py`：Policy LLM 审查节点
-- [ ] Self-Correction 回边（写入 `critique`，`max_retries=2`）
-- [ ] `interrupt_before=["human_approval"]` 挂起逻辑
-- [ ] 审批工单表 + 告警推送（Webhook / 飞书）
-- [ ] `POST /api/approvals/{thread_id}/resume` 恢复接口
-- [ ] 护栏回归用例集（违规话术样本）
+- [x] `app/guardrails/rules.py`：URL / 邮箱 / WhatsApp / PayPal / 诱导好评正则规则
+- [x] `app/guardrails/policy.py`：Policy LLM 审查节点（结构化输出，失败 fail-open）
+- [x] Self-Correction 回边（写入 `critique`，`max_retries=2`）
+- [x] `interrupt_before=["human_approval"]` 挂起逻辑
+- [x] 审批工单表 `approval_requests` + Webhook 告警（`APPROVAL_WEBHOOK_URL`）
+- [x] `POST /api/approvals/{thread_id}/resume` 恢复接口 + `GET /api/approvals/pending`
+- [x] 护栏回归用例集（`tests/test_guardrails_*.py`、`tests/test_agent_guardrail.py`、`tests/test_approvals_api.py`）
 
-**验收标准**：含 PayPal 字样的 Amazon 草稿被拦截并重写；> $100 退款触发挂起。
+**前置项（已完成）**
 
----
+- Alembic 迁移目录与基线迁移：`0001_baseline_orders`、`0002_approval_requests`
+- trace\_id 中间件 + 统一错误响应：所有异常返回 `code / message / trace_id`，响应头带 `X-Trace-ID`
+- JSON 结构化日志：日志行携带 trace\_id
+- Redis 令牌桶限流：未实现，作为 P5 后续增量
+
+**验收标准**：含 PayPal 字样的 Amazon 草稿被拦截并重写；> \$100 退款触发挂起。
+
+> 现状：两条验收均由 `tests/test_agent_guardrail.py` 覆盖；真实 HTTP 已验证大额退款挂起、
+> `GET /api/approvals/pending` 与 `POST /api/approvals/{thread_id}/resume` 闭环。
+
+**收尾检查**
+
+- [x] 端到端复审：`order_agent / rag_agent / fallback → synthesizer → guardrail →（重写 | human_approval | END）` 链路闭合
+- [x] 可请求：真实 uvicorn + `POST /api/chat` 触发挂起，再通过 `/api/approvals/{thread_id}/resume` 恢复
+- [x] 状态字段生产者：`critique` / `guardrail_attempts` 由 `guardrail` 写入，`approval_*` 由 `guardrail`、`human_approval` 与 resume 接口写入
+- [x] 降级行为：无 Checkpointer 时 `human_approval` 直接按拒绝处理，不阻塞主链路
+
+> 实现差异：静态断点 `interrupt_before` 不会把 `Command(resume=...)` 的载荷传入节点，
+> 因此 resume 接口使用 `Command(update={"approval_decision": ...}, resume=True)` 注入人工决定。
+
+***
 
 ## P6 · 评估与可观测 ⬜
 
@@ -171,7 +191,7 @@ graph LR
 
 **验收标准**：输出 README 中五项指标的实测数值并与基线对比。
 
----
+***
 
 ## P7 · 前端与部署 ⬜
 
@@ -182,25 +202,25 @@ graph LR
 
 **验收标准**：`docker compose up` 后浏览器可完成一次端到端演示。
 
----
+***
 
 ## 风险与依赖
 
-| 风险 | 影响 | 应对 |
-| :--- | :--- | :--- |
-| LLM API 成本 / 限流 | 开发调试变慢 | 本地缓存 + mock LLM 模式 |
-| 平台真实 API 权限申请周期长 | P2 阻塞 | 先 mock，接口按真实契约设计 |
-| 向量库选型摇摆（Chroma vs Qdrant） | P4 返工 | P3 前定稿，封装 Repository 接口隔离 |
-| HITL 状态恢复复杂 | P5 进度风险 | 先用内存 Saver 验证图逻辑，再切 Postgres |
-| 评估集标注工作量 | P6 阻塞 | 复用仿真 Mock 数据半自动生成 |
+| 风险                        | 影响      | 应对                           |
+| :------------------------ | :------ | :--------------------------- |
+| LLM API 成本 / 限流           | 开发调试变慢  | 本地缓存 + mock LLM 模式           |
+| 平台真实 API 权限申请周期长          | P2 阻塞   | 先 mock，接口按真实契约设计             |
+| 向量库选型摇摆（Chroma vs Qdrant） | P4 返工   | P3 前定稿，封装 Repository 接口隔离    |
+| HITL 状态恢复复杂               | P5 进度风险 | 先用内存 Saver 验证图逻辑，再切 Postgres |
+| 评估集标注工作量                  | P6 阻塞   | 复用仿真 Mock 数据半自动生成            |
 
----
+***
 
 ## 里程碑
 
-| 里程碑 | 包含阶段 | 交付物 |
-| :--- | :--- | :--- |
-| M1 可查询 | P0-P1 | 订单查询 API 可跑通 |
-| M2 可对话 | P2-P3 | 仿真前端完成一次改地址闭环 |
-| M3 可排障 | P4 | 多语言说明书问答 |
+| 里程碑    | 包含阶段  | 交付物            |
+| :----- | :---- | :------------- |
+| M1 可查询 | P0-P1 | 订单查询 API 可跑通   |
+| M2 可对话 | P2-P3 | 仿真前端完成一次改地址闭环  |
+| M3 可排障 | P4    | 多语言说明书问答       |
 | M4 可上线 | P5-P7 | 护栏 + 人工台 + 部署包 |

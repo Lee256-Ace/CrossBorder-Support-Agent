@@ -47,12 +47,15 @@ graph LR
 | 核心配置 | [app/core/config.py](../app/core/config.py) | 环境变量加载（pydantic-settings） | ✅ |
 | 数据访问 | [app/core/database.py](../app/core/database.py) | 异步引擎、会话工厂、`get_db` 依赖注入 | ✅ |
 | LLM 客户端 | [app/core/llm.py](../app/core/llm.py) | OpenAI 兼容 ChatModel，`temperature=0` | ✅ |
-| 数据模型 | [app/models/order.py](../app/models/order.py) | SQLAlchemy 2.x `Mapped` 风格 ORM | ✅ |
+| 数据模型 | [app/models/order.py](../app/models/order.py) / [app/models/approval.py](../app/models/approval.py) | SQLAlchemy 2.x `Mapped` 风格 ORM（订单 + 审批工单） | ✅ |
 | 初始化脚本 | [init_db.py](../init_db.py) | 建表 + 插入种子订单 | ✅ |
+| 数据库迁移 | [alembic/](../alembic/) | Alembic 基线迁移（orders / approval_requests），幂等 DDL | ✅ |
 | 平台适配器 | [app/adapters/](../app/adapters/)（base / factory / Amazon·Shopify·Shopee Mock） | 屏蔽异构平台差异、按平台隔离能力 | ✅ |
-| Agent 编排 | [app/agents/](../app/agents/)（state / entry / router / tools / order_agent / rag_agent / synthesizer / graph） | LangGraph 状态机：订单加载 + 身份核验 + Router 条件边 + Order 动态工具 + 真实 RAG；人工 / 兜底仍为占位 | 🔶 |
+| Agent 编排 | [app/agents/](../app/agents/)（state / entry / router / tools / order_agent / rag_agent / synthesizer / human_approval / graph） | LangGraph 状态机：订单加载 + 身份核验 + Router 条件边 + Order 动态工具 + 真实 RAG + HITL 挂起 | ✅ |
 | RAG | [app/rag/](../app/rag/)（store / embeddings / bm25 / retriever / rerank / query_rewrite / ingestion） | Chroma 稠密 + BM25 + RRF + LLM 重排 + Query Rewrite；离线评估待补 | 🔶 |
-| 护栏 | `app/guardrails/`（未创建） | 正则 + Policy LLM | ⬜ |
+| 护栏 | [app/guardrails/](../app/guardrails/)（rules / policy / node） | 正则硬拦截 + Policy LLM 审查 + Self-Correction 回边 | ✅ |
+| 审批服务 | [app/services/approvals.py](../app/services/approvals.py) / [alerts.py](../app/services/alerts.py) | 工单持久化与 Webhook 告警 | ✅ |
+| 可观测基础 | [app/core/trace.py](../app/core/trace.py) / [errors.py](../app/core/errors.py) / [logging.py](../app/core/logging.py) | trace\_id、统一错误响应、JSON 日志 | ✅ |
 | Schema | [app/schemas/unified.py](../app/schemas/unified.py) | `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 统一模型 | ✅ |
 | 评估 | `evals/`（未创建） | Ragas 流水线 | ⬜ |
 | 前端 | `frontend/`（未创建） | Streamlit 仿真工作台 | ⬜ |
@@ -94,7 +97,27 @@ GET /api/orders/ORD-1001
 
 - 物流轨迹子表 `shipment_events`（当前仅存在于统一模型，未落库）
 - 会话表 `conversations` / `messages`（或交给 LangGraph Checkpointer）
-- 迁移方式：新库由 `init_db.py` 的 `create_all` 建全；**已有库需手工 `ALTER TABLE`**，长期应引入 Alembic
+- 迁移方式：已引入 Alembic；新库与已有库统一执行 `alembic upgrade head`，迁移脚本使用 `IF NOT EXISTS` 保持幂等
+
+### 2.3 `approval_requests` 表（P5）
+
+| 字段 | 类型 | 约束 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `id` | int | PK, autoincrement | 工单主键 |
+| `thread_id` | varchar(64) | index | 会话线程号，对应 LangGraph Checkpointer 的 `thread_id` |
+| `order_id` | varchar(32) | nullable | 关联订单号 |
+| `platform` | varchar(16) | nullable | 平台 |
+| `intent` | varchar(32) | nullable | 意图 |
+| `risk_score` | float | default 0 | 触发时的风险分 |
+| `reason` | text | | 审批原因（风险分 / 金额 / 护栏连续失败） |
+| `draft_reply` | text | nullable | 待人工确认的草稿 |
+| `status` | varchar(16) | index, default `pending` | `pending` / `approved` / `rejected` |
+| `decision_comment` | text | nullable | 人工意见 |
+| `reviewer` | varchar(64) | nullable | 审批人 |
+| `created_at` | timestamptz | server_default `now()` | 创建时间 |
+| `decided_at` | timestamptz | nullable | 处理时间 |
+
+同一 `thread_id` 在挂起期间只保留一条 `pending` 记录，重复请求走更新。
 
 ---
 
@@ -104,15 +127,26 @@ GET /api/orders/ORD-1001
 | :--- | :--- | :--- | :--- |
 | GET | `/api/health` | 健康检查 | `{"ok": true}` |
 | GET | `/api/orders/{order_id}` | 只读订单查询（`response_model=UnifiedOrder`） | `UnifiedOrder` 全量字段，金额为 `paid_amount`（number），并排除 `customer_email_suffix`；不存在返回 404 |
-| POST | `/api/chat` | 仿真对话入口：`platform` / `order_id` / `message` / `buyer_email_suffix` / `conversation_id`（可选，用于多轮） | `reply` / `conversation_id` / `order_id` / `intent` / `is_verified`；不返回订单快照与核验材料；未核验时 `intent=null` |
+| POST | `/api/chat` | 仿真对话入口：`platform` / `order_id` / `message` / `buyer_email_suffix` / `conversation_id`（可选，用于多轮） | `reply` / `conversation_id` / `order_id` / `intent` / `is_verified` / `status`（`completed` 或 `pending_approval`）/ `approval_id` / `approval_reason`；不返回订单快照与核验材料；未核验时 `intent=null` |
+| GET | `/api/approvals/pending` | 待审批工单列表 | `id` / `thread_id` / `order_id` / `platform` / `intent` / `risk_score` / `reason` / `draft_reply` / `status` / `created_at` |
+| POST | `/api/approvals/{thread_id}/resume` | 提交人工决定并恢复挂起的图 | body：`approved` / `edited_reply` / `comment` / `reviewer`；返回 `thread_id` / `status` / `approved` / `reply` |
+
+### 3.0 统一错误响应
+
+所有非 2xx 响应（业务异常、HTTPException、参数校验、未处理异常）均为：
+
+```json
+{"code": "not_found", "message": "订单不存在", "trace_id": "..."}
+```
+
+响应头同时带 `X-Trace-ID`。`trace_id` 优先复用调用方传入的 `X-Trace-ID`，否则服务端生成；
+结构化日志的每一行也携带该 `trace_id`。
 
 ### 3.1 规划中的接口
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
 | POST | `/api/webhooks/{platform}` | 接收平台消息回调，触发 Agent 图 |
-| GET | `/api/approvals/pending` | 人工审批待办列表 |
-| POST | `/api/approvals/{thread_id}/resume` | `Command(resume=...)` 恢复挂起的图 |
 | POST | `/api/auth/login` | 管理员 JWT 登录（`SECRET_KEY` 已预留） |
 
 ---
@@ -172,7 +206,13 @@ language: str | None           # ISO 639-1 语种（Router 写入）
 intent: str                    # 意图标签（Router 写入）
 risk_score: float              # 客诉风险分（Router 写入）
 retrieved_docs: list           # 召回知识片段（P4）
-critique: str | None           # 护栏打回意见（P5）
+critique: str | None           # 护栏打回意见（guardrail 写入）
+guardrail_attempts: int        # 护栏已拦截次数（guardrail 写入）
+approval_required: bool        # 是否需要人工审批（guardrail 写入）
+approval_reason: str | None    # 审批原因（guardrail 写入）
+approval_kind: str | None      # risk / guardrail
+approval_decision: dict | None # 人工决定（resume 接口注入）
+approval_status: str | None    # approved / rejected（human_approval 写入）
 ```
 
 ### 4.2 动态工具绑定（按平台隔离权限）
@@ -185,10 +225,16 @@ critique: str | None           # 护栏打回意见（P5）
 
 所有写操作由工具层按「操作 + 订单 + 业务参数」确定性生成 `idempotency_key`，LLM 既不可见也不可篡改；平台侧按该键去重，防止重试造成资损。
 
-### 4.3 双层护栏
+### 4.3 双层护栏与人工审批（已实现）
 
-1. **确定性正则**：外部 URL、邮箱、WhatsApp/PayPal 字样、诱导好评词 → 毫秒级拦截。
-2. **Policy LLM**：校验售后权责（如 Amazon FBA 破损应引导官方客服）→ 写入 `critique`，回退到 Synthesizer，`max_retries=2`，超限转人工。
+1. **确定性正则**（`app/guardrails/rules.py`）：外部 URL、邮箱、WhatsApp / 微信、PayPal、诱导好评词 → 毫秒级拦截，不依赖 LLM。
+2. **Policy LLM**（`app/guardrails/policy.py`）：校验售后权责（如 Amazon FBA 破损应引导官方客服），结构化输出 `passed` / `critique`；LLM 失败时 fail-open，只保留规则层结果。
+3. **Self-Correction**：`guardrail` 未通过时写 `critique` 并回到 `response_synthesizer` 重写；`GUARDRAIL_MAX_ATTEMPTS=2`，超限转 `human_approval`。
+4. **HITL 挂起**：`human_approval` 前设置静态断点 `interrupt_before`；高风险分（≥0.7）、退款金额 > $100、或命中 A-to-Z / 理赔关键词时触发。工单落 `approval_requests` 并可按 `APPROVAL_WEBHOOK_URL` 推送告警。
+5. **恢复**：`POST /api/approvals/{thread_id}/resume` 以 `Command(update={"approval_decision": ...}, resume=True)` 注入人工决定；批准时可带 `edited_reply` 作为最终回复。
+
+> 静态断点不会把 `Command(resume=...)` 的载荷传入节点，因此人工决定通过 `Command.update` 写入状态。
+> 无 Checkpointer 时无法挂起，`human_approval` 直接按拒绝处理，服务保持可用。
 
 ### 4.4 RAG 管道（当前实现）
 
@@ -217,7 +263,10 @@ PDF → PyMuPDF 逐页提取 → 按段落 / 长度切块（800 / 100）→ Chro
 | 配置管理 | pydantic-settings | 类型校验 + `.env` 自动加载 |
 | LLM 温度 | 0 | 客服场景要求输出稳定、可复现 |
 | 写操作保护 | 幂等键 + 平台工具白名单 | 双重防止重复执行与越权 |
-| 高危操作 | LangGraph interrupt 挂起 | 保留完整状态快照，支持断点恢复 |
+| 高危操作 | LangGraph 静态断点 + 审批工单 | 保留完整状态快照，支持 `Command(update)` 注入人工决定后恢复 |
+| 人工决定传递 | `interrupt_before` + `Command.update` | 静态断点不会把 `resume` 载荷传入节点，故用 update 写入 `approval_decision` |
+| 错误响应 | 统一 `code / message / trace_id` | 前端与日志可凭 trace\_id 关联同一次请求 |
+| 数据库迁移 | Alembic + 幂等 DDL | 已有库与新库统一 `alembic upgrade head`，避免手工 ALTER 漂移 |
 | RAG 向量库 | P4 用 Chroma，Qdrant 按触发条件迁移 | Chroma 已运行且语料小；Qdrant 在规模化 / 原生混合检索时再引入 |
 | 稀疏检索 | 纯 Python BM25（中文 bigram） | 不新增依赖；按 SKU 建索引，避免跨型号词频污染 |
 | 融合 | RRF（k=60） | 只依赖排名，避免 BM25 与余弦分数不可比 |
@@ -232,8 +281,10 @@ PDF → PyMuPDF 逐页提取 → 按段落 / 长度切块（800 / 100）→ Chro
 3. ~~`init_db.py` 打印 "MySQL"~~ —— 已修正为 PostgreSQL。
 4. ~~`orders` 表缺 SKU/物流字段~~ —— 已扩展 `sku` / `tracking_no` / `fulfillment_type` / `tax_mode`（**已有库需手工 ALTER**）。
 5. **`docker-compose.yml.bak`** 为残留文件，确认后删除。
-6. **未接入 Alembic**：依赖已装，但无 `alembic/` 迁移目录；当前加列靠手工 SQL，后续需引入。
+6. ~~未接入 Alembic~~ —— 已引入 `alembic/` 迁移目录（`0001_baseline_orders`、`0002_approval_requests`），迁移脚本使用幂等 DDL。
 7. **`shopify.py` 写操作仍为 Mock**：改地址 / 取消订单 / 挽留评估 / 发券方法已实现，但返回 `simulated: true`，不触达真实平台；真实沙盒 API 待补。
 8. ~~Agent 图未接入 HTTP 入口~~ —— 已接入 `POST /api/chat`，并新增 `load_order` / `verify_identity` 节点与 LLM 超时配置；P3 的 `Response Synthesizer` 与 PostgreSQL Checkpointer 也已落地（数据库不可用时降级为无状态），仅剩 SSE/WebSocket 流式输出为可选增量。
 9. **对话历史未做窗口截断**：Checkpointer 会累积完整消息历史。P4 未引入 Redis；后续优先用 Checkpointer + 消息窗口裁剪，Redis 留给 P5 限流 / PII 映射。
 10. **P4 离线评估缺失**：Recall@K / MRR 脚本尚未实现，已顺延至 P6。
+11. **无 Checkpointer 时 HITL 不可用**：服务降级为无状态图时无法持久化断点，`human_approval` 直接按拒绝处理；生产环境需保证 PostgreSQL Checkpointer 可用。
+12. **Redis 令牌桶限流未实现**：P5 仅完成护栏与 HITL，限流作为后续增量。

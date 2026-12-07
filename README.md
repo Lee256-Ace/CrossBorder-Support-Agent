@@ -99,6 +99,13 @@ graph TD
 4. **人机协同断点挂起（Human-in-the-loop）：**
    - 利用 LangGraph 的 `interrupt_before=["human_approval"]` 与 `AsyncPostgresSaver` 持久化当前状态快照。当识别到 `A-to-Z` 索赔威胁、破损理赔或退款金额 > $100 时，状态机挂起并推送工单至人工台；待客服在前端点击“批准/修改发送”后，通过 `Command(resume=...)` 恢复图执行。
 
+> **当前实现（P5）：** 双层护栏与 HITL 已落地在 `app/guardrails/` 与 `app/agents/human_approval.py`。
+> 规则层拦截 URL / 邮箱 / WhatsApp / 微信 / PayPal / 诱导好评；Policy LLM 校验平台售后权责；
+> 未通过时写 `critique` 回到 Synthesizer 重写（最多 2 次）。高危工单落 `approval_requests`，
+> 通过 `GET /api/approvals/pending` 拉取，`POST /api/approvals/{thread_id}/resume` 恢复。
+> 由于静态断点不会把 `resume` 载荷传入节点，恢复接口使用 `Command(update={...}, resume=True)` 注入人工决定。
+> Redis 限流、飞书卡片推送与前端审批台仍为后续增量。
+
 ------
 
 ## 🧠 3. Agentic RAG 与上下文工程优化 (Context & RAG Engineering)
@@ -194,6 +201,9 @@ cp .env.example .env
 
 # 启动 Qdrant, Redis, PostgreSQL
 docker-compose up -d
+
+# 应用数据库迁移（含 orders 与 approval_requests）
+alembic upgrade head
 ```
 
 ### 7.2 初始化知识库与运行系统
