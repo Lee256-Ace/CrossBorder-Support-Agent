@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "description": "离线检索评估集：query 与说明书片段的对应关系。relevant_ids 必须存在于 data/manuals 解析出的片段中。",
   "cases": [
     {
@@ -43,6 +43,78 @@
       "query": "内胆变形或者通电没有显示，可以拒收吗",
       "sku": "SKU-RICE-02",
       "relevant_ids": ["SKU-RICE-02:p1:c1"]
+    },
+    {
+      "id": "vac-charge-zh",
+      "query": "吸尘器第一次充电要充多久，用什么适配器",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p1:c1"]
+    },
+    {
+      "id": "vac-e01-zh",
+      "query": "吸尘器显示 E01 滤网堵塞怎么清理",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p2:c1"]
+    },
+    {
+      "id": "vac-filter-wash-zh",
+      "query": "吸尘器滤网可以水洗吗，要晾多久",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p3:c1"]
+    },
+    {
+      "id": "vac-warranty-en",
+      "query": "How long is the vacuum battery warranty?",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p4:c1"]
+    },
+    {
+      "id": "blend-e10-zh",
+      "query": "破壁机显示 E10 杯盖未到位怎么处理",
+      "sku": "SKU-BLEND-01",
+      "relevant_ids": ["SKU-BLEND-01:p2:c1"]
+    },
+    {
+      "id": "blend-clean-zh",
+      "query": "破壁机刀片组怎么清洗，能不能用手碰",
+      "sku": "SKU-BLEND-01",
+      "relevant_ids": ["SKU-BLEND-01:p3:c1"]
+    },
+    {
+      "id": "blend-e11-de",
+      "query": "Der Mixer zeigt E11 und ist heiß",
+      "sku": "SKU-BLEND-01",
+      "relevant_ids": ["SKU-BLEND-01:p2:c1"]
+    },
+    {
+      "id": "fan-install-zh",
+      "query": "循环扇底座和立柱怎么安装",
+      "sku": "SKU-FAN-01",
+      "relevant_ids": ["SKU-FAN-01:p1:c1"]
+    },
+    {
+      "id": "fan-e21-zh",
+      "query": "循环扇显示 E21 倾倒保护怎么恢复",
+      "sku": "SKU-FAN-01",
+      "relevant_ids": ["SKU-FAN-01:p2:c1"]
+    },
+    {
+      "id": "kettle-scale-zh",
+      "query": "电水壶用柠檬酸怎么除垢，比例是多少",
+      "sku": "SKU-KETTLE-01",
+      "relevant_ids": ["SKU-KETTLE-01:p3:c1"]
+    },
+    {
+      "id": "kettle-e30-zh",
+      "query": "电水壶显示 E30 干烧保护怎么办",
+      "sku": "SKU-KETTLE-01",
+      "relevant_ids": ["SKU-KETTLE-01:p2:c1"]
+    },
+    {
+      "id": "kettle-warranty-zh",
+      "query": "电水壶温控器保修多久",
+      "sku": "SKU-KETTLE-01",
+      "relevant_ids": ["SKU-KETTLE-01:p4:c1"]
     }
   ]
 }
