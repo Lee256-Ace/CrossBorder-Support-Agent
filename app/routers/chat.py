@@ -10,6 +10,7 @@ P5 起，命中人工审批条件的回复会挂起在 ``human_approval`` 节点
 """
 
 import logging
+from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.graph import build_graph
 from app.agents.state import Intent, build_initial_state
 from app.core.database import get_db
+from app.core.metrics import metrics
 from app.schemas.unified import Platform
 from app.services.alerts import notify_pending_approval
 from app.services.approvals import upsert_pending
@@ -104,6 +106,23 @@ def _is_pending(snapshot: Any) -> bool:
     return bool(snapshot is not None and "human_approval" in tuple(snapshot.next or ()))
 
 
+def _intent_value(intent: Any) -> str | None:
+    """把 Intent 枚举转成指标用的字符串键。"""
+    if intent is None:
+        return None
+    return str(getattr(intent, "value", intent))
+
+
+def _guardrail_passed(values: dict) -> bool:
+    """判断本轮回复是否通过护栏。
+
+    审批原因为 ``guardrail`` 表示连续未通过；``risk`` 只说明需要人工确认，
+    回复本身已通过合规审查。
+    """
+    critique = str(values.get("critique") or "").strip()
+    return not critique and values.get("approval_kind") != "guardrail"
+
+
 async def _pending_response(
     db: AsyncSession,
     *,
@@ -165,13 +184,22 @@ async def chat(
     graph = getattr(http_request.app.state, "graph", None) or _stateless_graph
     has_checkpointer = getattr(graph, "checkpointer", None) is not None
 
+    started = perf_counter()
+    outcome = "error"
+    final_intent: str | None = None
+    guardrail_passed: bool | None = None
+
     try:
         snapshot = await graph.aget_state(config) if has_checkpointer else None
 
         # 已有挂起工单时不再执行新一轮，避免重复写操作与重复工单
         if _is_pending(snapshot):
+            values = dict(snapshot.values)
+            outcome = "pending_approval"
+            final_intent = _intent_value(values.get("intent"))
+            guardrail_passed = _guardrail_passed(values)
             return await _pending_response(
-                db, conversation_id=conversation_id, values=dict(snapshot.values)
+                db, conversation_id=conversation_id, values=values
             )
 
         payload = _build_input(snapshot, request)
@@ -180,9 +208,28 @@ async def chat(
         if has_checkpointer:
             snapshot = await graph.aget_state(config)
             if _is_pending(snapshot):
+                values = dict(snapshot.values)
+                outcome = "pending_approval"
+                final_intent = _intent_value(values.get("intent"))
+                guardrail_passed = _guardrail_passed(values)
                 return await _pending_response(
-                    db, conversation_id=conversation_id, values=dict(snapshot.values)
+                    db, conversation_id=conversation_id, values=values
                 )
+
+        is_verified = bool(result.get("is_verified"))
+        outcome = "completed"
+        final_intent = _intent_value(result.get("intent")) if is_verified else None
+        # 未核验的请求在 Router 前就结束，没有进入护栏，不计入合规率
+        guardrail_passed = _guardrail_passed(result) if is_verified else None
+
+        return ChatResponse(
+            reply=_last_ai_text(result["messages"]),
+            conversation_id=conversation_id,
+            order_id=result.get("order_id"),
+            # 未通过入口加载 / 核验时 Router 并未运行，不应返回默认的 other
+            intent=result.get("intent") if is_verified else None,
+            is_verified=is_verified,
+        )
     except Exception:
         logger.exception(
             "对话图执行失败: platform=%s order_id=%s conversation_id=%s",
@@ -193,13 +240,10 @@ async def chat(
         raise HTTPException(
             status_code=503, detail="对话服务暂时不可用，请稍后重试。"
         ) from None
-
-    is_verified = bool(result.get("is_verified"))
-    return ChatResponse(
-        reply=_last_ai_text(result["messages"]),
-        conversation_id=conversation_id,
-        order_id=result.get("order_id"),
-        # 未通过入口加载 / 核验时 Router 并未运行，不应返回默认的 other
-        intent=result.get("intent") if is_verified else None,
-        is_verified=is_verified,
-    )
+    finally:
+        metrics.record_request(
+            duration_ms=(perf_counter() - started) * 1000,
+            status=outcome,
+            intent=final_intent,
+            guardrail_passed=guardrail_passed,
+        )

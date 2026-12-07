@@ -9,6 +9,7 @@ from app.core.logging import configure_logging
 from app.core.trace import TraceIdMiddleware
 from app.routers.approvals import router as approvals_router
 from app.routers.chat import router as chat_router
+from app.routers.metrics import router as metrics_router
 from app.routers.orders import router as orders_router
 
 
@@ -29,6 +30,7 @@ register_exception_handlers(app)
 app.include_router(orders_router)
 app.include_router(chat_router)
 app.include_router(approvals_router)
+app.include_router(metrics_router)
 
 
 @app.get("/api/health")

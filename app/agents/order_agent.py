@@ -24,6 +24,7 @@ from app.adapters.factory import get_adapter
 from app.agents.state import AgentState
 from app.agents.tools import build_tools
 from app.core.llm import get_llm
+from app.core.metrics import metrics
 
 logger = logging.getLogger(__name__)
 
@@ -50,22 +51,36 @@ def _system_prompt(state: AgentState) -> str:
 4. 用买家的语种回复（当前识别语种：{state.get("language") or "未知"}）。"""
 
 
+def _tool_ok(content: str) -> bool:
+    """工具返回 JSON 中 ``ok`` 显式为 false 才算失败；非 JSON 视为调用成功。"""
+    try:
+        payload = json.loads(content)
+    except (TypeError, ValueError):
+        return True
+    return not (isinstance(payload, dict) and payload.get("ok") is False)
+
+
 async def _execute_tool(tool_map, name: str, args: dict[str, Any]) -> str:
     """执行单个工具调用，把异常转成结构化错误回灌给模型。"""
     tool = tool_map.get(name)
     if tool is None:
+        metrics.record_tool_call(name, ok=False)
         return json.dumps(
             {"ok": False, "error": "tool_not_available", "tool": name},
             ensure_ascii=False,
         )
     try:
-        return await tool.ainvoke(args)
+        content = await tool.ainvoke(args)
     except Exception as exc:  # 工具层 / 适配器异常的边界
         logger.warning("订单工具 %s 执行失败: %s", name, exc)
+        metrics.record_tool_call(name, ok=False)
         return json.dumps(
             {"ok": False, "error": str(exc), "tool": name},
             ensure_ascii=False,
         )
+
+    metrics.record_tool_call(name, ok=_tool_ok(content))
+    return content
 
 
 async def order_agent_node(state: AgentState) -> dict[str, Any]:
