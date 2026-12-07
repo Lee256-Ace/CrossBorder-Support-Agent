@@ -57,7 +57,7 @@
 - HITL 审批：`approval_requests` 落库、`GET /api/approvals/pending`、`POST /api/approvals/{thread_id}/resume`；
 - `POST /api/chat`：仿真对话入口，串起完整图链路；支持 `conversation_id` 多轮会话（PostgreSQL Checkpointer，不可用时降级为无状态）；
 - Alembic 迁移、trace_id、统一错误响应与 JSON 日志；
-- `evals/`：离线检索评估（Recall@K / MRR），20 个片段 / 19 条用例；
+- `evals/`：离线检索评估（Recall@K / MRR），20 个片段 / 34 条用例（含跨语言）；真实 embedding A/B 已跑通；
 - `tests/`：适配器、Agent、RAG、护栏、审批、接口与 LLM 配置共 213 个用例；
 - Docker Compose 编排 PostgreSQL 与 Chroma；
 - langchain-openai（OpenAI 兼容接口）的 LLM 客户端，惰性初始化（`get_llm()`）。

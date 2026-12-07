@@ -184,8 +184,10 @@ graph LR
 ## P6 · 评估与可观测 🔶（检索评估已完成，Ragas / Langfuse 待补）
 
 - [x] 离线检索评估脚本（Recall@K / MRR）：`evals/retrieval_eval.py` + `evals/retrieval_cases.json`
-  - 语料：7 份 PDF、20 个片段；用例：19 条（中 / 英 / 德）
-  - 当前基线（哈希向量）：`Recall@3=1.000`、`MRR@3=0.965`、`Recall@1=0.947`
+  - 语料：7 份 PDF、20 个片段；用例：34 条（中文 + 英 / 德 / 马来 / 日跨语言）
+  - 哈希向量基线：`Recall@3=0.941`、`MRR@3=0.833`、`Recall@1=0.765`
+  - 真实 embedding 对比（DashScope `text-embedding-v4`）：`Recall@3=0.971`、`MRR@3=0.971`、`Recall@1=0.971`
+  - 剩余失败用例：`en-fan-tilt`（倾倒保护未进入 Top-3）
   - 支持离线（EphemeralClient）与 `--live`（Chroma 服务）两种模式
 - [ ] 构建 100 条跨平台多语言仿真工单数据集
 - [ ] Ragas 评估脚本（Context Recall / Faithfulness）

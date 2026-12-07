@@ -287,6 +287,6 @@ PDF → PyMuPDF 逐页提取 → 按段落 / 长度切块（800 / 100）→ Chro
 7. **`shopify.py` 写操作仍为 Mock**：改地址 / 取消订单 / 挽留评估 / 发券方法已实现，但返回 `simulated: true`，不触达真实平台；真实沙盒 API 待补。
 8. ~~Agent 图未接入 HTTP 入口~~ —— 已接入 `POST /api/chat`，并新增 `load_order` / `verify_identity` 节点与 LLM 超时配置；P3 的 `Response Synthesizer` 与 PostgreSQL Checkpointer 也已落地（数据库不可用时降级为无状态），仅剩 SSE/WebSocket 流式输出为可选增量。
 9. **对话历史未做窗口截断**：Checkpointer 会累积完整消息历史。P4 未引入 Redis；后续优先用 Checkpointer + 消息窗口裁剪，Redis 留给 P5 限流 / PII 映射。
-10. ~~**P4 离线评估缺失**~~ —— 已由 `evals/retrieval_eval.py` 补齐：20 个片段 / 19 条用例，输出 Recall@K 与 MRR；Ragas 指标仍待 P6 后续接入。
+10. ~~**P4 离线评估缺失**~~ —— 已由 `evals/retrieval_eval.py` 补齐：20 个片段 / 34 条用例（含跨语言），输出 Recall@K 与 MRR；真实 embedding A/B 将 MRR@3 从 0.833 提升到 0.971；Ragas 指标仍待 P6 后续接入。
 11. **无 Checkpointer 时 HITL 不可用**：服务降级为无状态图时无法持久化断点，`human_approval` 直接按拒绝处理；生产环境需保证 PostgreSQL Checkpointer 可用。
 12. **Redis 令牌桶限流未实现**：P5 仅完成护栏与 HITL，限流作为后续增量。
