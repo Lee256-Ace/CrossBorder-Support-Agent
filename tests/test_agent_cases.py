@@ -42,7 +42,7 @@ def _minimal_case(case_id: str = "case", **overrides) -> dict:
 def test_seed_dataset_covers_three_platforms_and_five_intents():
     cases = load_cases()
 
-    assert len(cases) == 47
+    assert len(cases) == 74
     assert {case.platform for case in cases} == {
         Platform.AMAZON,
         Platform.SHOPIFY,
