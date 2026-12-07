@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "description": "离线检索评估集：query 与说明书片段的对应关系。relevant_ids 必须存在于 data/manuals 解析出的片段中。",
+  "version": 3,
+  "description": "离线检索评估集：query 与说明书片段的对应关系，含中文与英/德/马来/日跨语言查询。relevant_ids 必须存在于 data/manuals 解析出的片段中。",
   "cases": [
     {
       "id": "cm200-e04-zh",
@@ -115,6 +115,96 @@
       "query": "电水壶温控器保修多久",
       "sku": "SKU-KETTLE-01",
       "relevant_ids": ["SKU-KETTLE-01:p4:c1"]
+    },
+    {
+      "id": "en-vac-overheat",
+      "query": "My vacuum cleaner keeps shutting down because it gets too hot",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p2:c1"]
+    },
+    {
+      "id": "en-blender-clean",
+      "query": "How should I clean the blender jug after use?",
+      "sku": "SKU-BLEND-01",
+      "relevant_ids": ["SKU-BLEND-01:p3:c1"]
+    },
+    {
+      "id": "en-fan-tilt",
+      "query": "The fan stops working after it tips over",
+      "sku": "SKU-FAN-01",
+      "relevant_ids": ["SKU-FAN-01:p2:c1"]
+    },
+    {
+      "id": "en-kettle-descale",
+      "query": "How often should I descale the kettle?",
+      "sku": "SKU-KETTLE-01",
+      "relevant_ids": ["SKU-KETTLE-01:p3:c1"]
+    },
+    {
+      "id": "en-blender-lid",
+      "query": "My blender will not start because the lid is not closed",
+      "sku": "SKU-BLEND-01",
+      "relevant_ids": ["SKU-BLEND-01:p2:c1"]
+    },
+    {
+      "id": "en-kettle-max",
+      "query": "What is the maximum water level for the kettle?",
+      "sku": "SKU-KETTLE-01",
+      "relevant_ids": ["SKU-KETTLE-01:p1:c1"]
+    },
+    {
+      "id": "de-vac-filter",
+      "query": "Der Staubsauger saugt nicht mehr, weil der Filter verstopft ist",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p2:c1"]
+    },
+    {
+      "id": "de-blender-clean",
+      "query": "Wie reinige ich den Mixer nach dem Gebrauch?",
+      "sku": "SKU-BLEND-01",
+      "relevant_ids": ["SKU-BLEND-01:p3:c1"]
+    },
+    {
+      "id": "de-fan-tilt",
+      "query": "Der Ventilator schaltet ab, weil er umgefallen ist",
+      "sku": "SKU-FAN-01",
+      "relevant_ids": ["SKU-FAN-01:p2:c1"]
+    },
+    {
+      "id": "de-kettle-scale",
+      "query": "Wie oft muss ich den Wasserkocher entkalken?",
+      "sku": "SKU-KETTLE-01",
+      "relevant_ids": ["SKU-KETTLE-01:p3:c1"]
+    },
+    {
+      "id": "ms-vac-filter-wash",
+      "query": "Bolehkah saya membasuh penapis pembersih vakum dengan air?",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p3:c1"]
+    },
+    {
+      "id": "ms-fan-install",
+      "query": "Bagaimana cara memasang tiang dan asas kipas?",
+      "sku": "SKU-FAN-01",
+      "relevant_ids": ["SKU-FAN-01:p1:c1"]
+    },
+    {
+      "id": "ms-vac-battery-warranty",
+      "query": "Berapa lama jaminan bateri pembersih vakum?",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p4:c1"]
+    },
+    {
+      "id": "ms-kettle-level",
+      "query": "Apakah paras air maksimum untuk cerek elektrik?",
+      "sku": "SKU-KETTLE-01",
+      "relevant_ids": ["SKU-KETTLE-01:p1:c1"]
+    },
+    {
+      "id": "ja-vac-filter",
+      "query": "掃除機のフィルターは水洗いできますか",
+      "sku": "SKU-VAC-01",
+      "relevant_ids": ["SKU-VAC-01:p3:c1"]
     }
   ]
 }
