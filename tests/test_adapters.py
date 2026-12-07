@@ -26,6 +26,40 @@ CASES = [
     (Platform.SHOPEE, "SPE-77301"),
 ]
 
+# 评估数据集的订单清单：平台、订单号、状态、SKU、核验后缀
+ORDER_INVENTORY = [
+    (Platform.SHOPIFY, "SHP-9021", "unfulfilled", "SKU-LAMP-01", "alex"),
+    (Platform.SHOPIFY, "SHP-9022", "unfulfilled", "SKU-VAC-01", "bert"),
+    (Platform.SHOPIFY, "SHP-9023", "shipped", "SKU-BLEND-01", "emma"),
+    (Platform.SHOPIFY, "SHP-9024", "cancelled", "SKU-KETTLE-01", "liam"),
+    (Platform.AMAZON, "AMZ-1001", "shipped", "SKU-CM200", "1234"),
+    (Platform.AMAZON, "AMZ-1002", "unfulfilled", "SKU-FAN-01", "5678"),
+    (Platform.AMAZON, "AMZ-1003", "delivered", "SKU-VAC-01", "4321"),
+    (Platform.SHOPEE, "SPE-77301", "unfulfilled", "SKU-RICE-02", "8892"),
+    (Platform.SHOPEE, "SPE-77302", "shipped", "SKU-KETTLE-01", "6677"),
+]
+
+
+@pytest.mark.parametrize(
+    "platform, order_id, expected_status, expected_sku, expected_suffix",
+    ORDER_INVENTORY,
+)
+async def test_mock_order_inventory_is_readable(
+    platform, order_id, expected_status, expected_sku, expected_suffix
+):
+    """评估数据集依赖的全部订单都必须可读取、可核验。
+
+    新增订单后若映射写错（状态 / SKU / 后缀），这里会先失败，
+    而不是等评估跑完才发现用例集体卡在身份核验。
+    """
+    order = await get_adapter(platform).fetch_order(order_id)
+
+    assert order is not None
+    assert order.status == expected_status
+    assert order.sku == expected_sku
+    assert order.customer_email_suffix == expected_suffix
+    assert order.paid_amount > 0
+
 
 def test_all_platforms_registered():
     """三个 mock 适配器应随 app.adapters 导入完成注册。"""

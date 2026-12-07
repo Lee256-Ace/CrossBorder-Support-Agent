@@ -31,6 +31,23 @@ _RAW_ORDERS: dict[str, dict] = {
             {"status": "LOGISTICS_PICKUP_DONE", "city": "Kuala Lumpur", "update_time": "2026-11-20T08:30:00+08:00"}
         ],
     },
+    # 已发货的低金额订单，用于验证「无需审批」与物流查询组合
+    "SPE-77302": {
+        "order_sn": "SPE-77302",
+        "order_status": "SHIPPED",
+        "currency": "MYR",
+        "total_amount": 45.0,
+        "cod": False,
+        "item_list": [
+            {"item_sku": "SKU-KETTLE-01", "item_name": "恒温电热水壶", "model_quantity_purchased": 1}
+        ],
+        "buyer_username": "hafiz_88",
+        "buyer_phone": "+601234566677",
+        "message": "Bila pesanan saya akan sampai?",
+        "logistics": [
+            {"status": "LOGISTICS_PICKUP_DONE", "city": "Penang", "update_time": "2026-11-21T09:10:00+08:00"}
+        ],
+    },
 }
 
 _STATUS_MAP: dict[str, OrderStatus] = {

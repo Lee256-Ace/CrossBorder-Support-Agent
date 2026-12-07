@@ -28,6 +28,57 @@ _RAW_ORDERS: dict[str, dict] = {
         "tracking_number": None,
         "fulfillments": [],
     },
+    # 高于人工审批阈值（100）的未发货订单，用于验证「允许写操作 + 需审批」组合
+    "SHP-9022": {
+        "id": 9022,
+        "name": "#SHP-9022",
+        "financial_status": "paid",
+        "fulfillment_status": None,
+        "cancelled_at": None,
+        "currency": "USD",
+        "total_price": "150.00",
+        "email": "robert@example.com",
+        "line_items": [{"sku": "SKU-VAC-01", "title": "无线吸尘器", "quantity": 1}],
+        "shipping_address": {"city": "Berlin", "country": "DE"},
+        "tracking_number": None,
+        "fulfillments": [],
+    },
+    # 已发货订单：状态本身应阻断改地址 / 取消
+    "SHP-9023": {
+        "id": 9023,
+        "name": "#SHP-9023",
+        "financial_status": "paid",
+        "fulfillment_status": "fulfilled",
+        "cancelled_at": None,
+        "currency": "USD",
+        "total_price": "45.00",
+        "email": "emma@example.com",
+        "line_items": [{"sku": "SKU-BLEND-01", "title": "便携榨汁杯", "quantity": 1}],
+        "shipping_address": {"city": "Kuala Lumpur", "country": "MY"},
+        "tracking_number": "SHP-TRK-9023",
+        "fulfillments": [
+            {
+                "status": "in_transit",
+                "destination": {"city": "Kuala Lumpur"},
+                "created_at": "2026-11-22T10:00:00+08:00",
+            }
+        ],
+    },
+    # 已取消订单：任何写操作都必须被拒绝
+    "SHP-9024": {
+        "id": 9024,
+        "name": "#SHP-9024",
+        "financial_status": "refunded",
+        "fulfillment_status": None,
+        "cancelled_at": "2026-11-18T04:15:00+08:00",
+        "currency": "USD",
+        "total_price": "220.00",
+        "email": "liam@example.com",
+        "line_items": [{"sku": "SKU-KETTLE-01", "title": "恒温电热水壶", "quantity": 1}],
+        "shipping_address": {"city": "Sydney", "country": "AU"},
+        "tracking_number": None,
+        "fulfillments": [],
+    },
 }
 
 # 已发货或已完结的订单不允许改地址 / 取消

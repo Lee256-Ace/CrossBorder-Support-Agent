@@ -37,6 +37,31 @@ _RAW_ORDERS: dict[str, dict] = {
             {"event": "CustomsHold", "city": "Los Angeles", "at": "2026-11-14T03:20:00-08:00"},
         ],
     },
+    # 低于审批阈值的未发货订单，用于验证「退货无需审批」边界
+    "AMZ-1002": {
+        "AmazonOrderId": "AMZ-1002",
+        "OrderStatus": "Unshipped",
+        "OrderTotal": {"Amount": "45.00", "CurrencyCode": "USD"},
+        "FulfillmentChannel": "MFN",
+        "TaxMode": "DDP",
+        "OrderItems": [{"SellerSKU": "SKU-FAN-01", "Title": "落地风扇"}],
+        "CustomerEmailSuffix": "5678",
+        "ShipmentEvents": [],
+    },
+    # 已完成的高金额订单，用于验证「已签收 + 需审批」组合
+    "AMZ-1003": {
+        "AmazonOrderId": "AMZ-1003",
+        "OrderStatus": "Delivered",
+        "OrderTotal": {"Amount": "260.00", "CurrencyCode": "USD"},
+        "FulfillmentChannel": "AFN",
+        "TaxMode": "DDP",
+        "OrderItems": [{"SellerSKU": "SKU-VAC-01", "Title": "无线吸尘器"}],
+        "CustomerEmailSuffix": "4321",
+        "ShipmentEvents": [
+            {"event": "PickedUp", "city": "Shenzhen", "at": "2026-11-12T09:00:00+08:00"},
+            {"event": "Delivered", "city": "Singapore", "at": "2026-11-20T15:30:00+08:00"},
+        ],
+    },
 }
 
 _STATUS_MAP: dict[str, OrderStatus] = {
