@@ -55,9 +55,9 @@ graph LR
 | RAG | [app/rag/](../app/rag/)（store / embeddings / bm25 / retriever / rerank / query_rewrite / ingestion） | Chroma 稠密 + BM25 + RRF + LLM 重排 + Query Rewrite；离线评估见 `evals/` | ✅ |
 | 护栏 | [app/guardrails/](../app/guardrails/)（rules / policy / node） | 正则硬拦截 + Policy LLM 审查 + Self-Correction 回边 | ✅ |
 | 审批服务 | [app/services/orders.py](../app/services/orders.py) / [approvals.py](../app/services/approvals.py) / [alerts.py](../app/services/alerts.py) | 统一订单解析（适配器优先 + 数据库兜底）、工单持久化与 Webhook 告警 | ✅ |
-| 可观测基础 | [app/core/trace.py](../app/core/trace.py) / [errors.py](../app/core/errors.py) / [logging.py](../app/core/logging.py) | trace\_id、统一错误响应、JSON 日志 | ✅ |
+| 可观测 | [app/core/trace.py](../app/core/trace.py) / [errors.py](../app/core/errors.py) / [logging.py](../app/core/logging.py) / [metrics.py](../app/core/metrics.py) | trace\_id、统一错误响应、JSON 日志、P95 / 工具成功率 / 护栏通过率快照 | ✅ |
 | Schema | [app/schemas/unified.py](../app/schemas/unified.py) | `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 统一模型 | ✅ |
-| 评估 | [evals/](../evals/)（retrieval_eval.py / retrieval_cases.json） | 离线检索评估（Recall@K / MRR）；Ragas 与可观测指标待补 | 🔶 |
+| 评估 | [evals/](../evals/)（retrieval_eval.py / retrieval_cases.json） | 离线检索评估（Recall@K / MRR）；Ragas 与工具调用准确率待补 | 🔶 |
 | 前端 | `frontend/`（未创建） | Streamlit 仿真工作台 | ⬜ |
 
 ### 1.2 请求链路（订单查询）

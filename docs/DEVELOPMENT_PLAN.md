@@ -191,7 +191,8 @@ graph LR
   - 支持离线（EphemeralClient）与 `--live`（Chroma 服务）两种模式
 - [ ] 构建 100 条跨平台多语言仿真工单数据集
 - [ ] Ragas 评估脚本（Context Recall / Faithfulness）
-- [ ] 工具调用准确率 / 合规率 / P95 延迟指标采集
+- [x] 运行时指标采集：P95 延迟 / 工具调用成功率 / 护栏通过率（`app/core/metrics.py` + `GET /api/metrics`）
+- [ ] 工具调用准确率（需标注仿真工单数据集，与预期工具比对）
 - [ ] Langfuse 接入（Trace / Token / Latency）
 - [ ] CI 中跑评估并输出对比报告
 

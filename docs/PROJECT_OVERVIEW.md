@@ -41,7 +41,7 @@
 
 ## 4. 当前项目状态
 
-**阶段：P6 评估与可观测（P0–P5 核心完成，P6.1 检索评估已完成）**
+**阶段：P6 评估与可观测（P0–P5 核心完成，P6.1 检索评估与运行时指标采集已完成）**
 
 已具备：
 
@@ -56,9 +56,9 @@
 - `app/guardrails/`：正则规则 + Policy LLM 审查 + Self-Correction 回边；
 - HITL 审批：`approval_requests` 落库、`GET /api/approvals/pending`、`POST /api/approvals/{thread_id}/resume`；
 - `POST /api/chat`：仿真对话入口，串起完整图链路；支持 `conversation_id` 多轮会话（PostgreSQL Checkpointer，不可用时降级为无状态）；
-- Alembic 迁移、trace_id、统一错误响应与 JSON 日志；
+- Alembic 迁移、trace_id、统一错误响应与 JSON 日志；`GET /api/metrics` 采集 P95 / 工具成功率 / 护栏通过率；
 - `evals/`：离线检索评估（Recall@K / MRR），20 个片段 / 34 条用例（含跨语言）；真实 embedding A/B 已跑通；
-- `tests/`：适配器、Agent、RAG、护栏、审批、接口与 LLM 配置共 213 个用例；
+- `tests/`：适配器、Agent、RAG、护栏、审批、接口与 LLM 配置共 217 个用例；
 - Docker Compose 编排 PostgreSQL 与 Chroma；
 - langchain-openai（OpenAI 兼容接口）的 LLM 客户端，惰性初始化（`get_llm()`）。
 
@@ -66,7 +66,7 @@
 
 - 平台适配器真实沙盒 API（当前为 Mock）
 - P3 剩余：SSE / WebSocket 流式输出（可选）
-- Ragas 自动化评估集与 Langfuse 可观测
+- Ragas 自动化评估集、工具调用准确率与 Langfuse 可观测
 - Redis（限流 / PII 映射 / 会话裁剪）
 - Streamlit 前端工作台与人工审批台（P7）
 - 管理员鉴权（配置项已预留，未落地接口）

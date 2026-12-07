@@ -96,6 +96,7 @@ ALTER TABLE orders
 - `TraceIdMiddleware`：优先复用 `X-Trace-ID`，否则生成；写入 `request.state` 与响应头
 - 统一错误响应 `app/core/errors.py`：业务异常 / HTTPException / 参数校验 / 未处理异常统一为 `code / message / trace_id`
 - `app/core/logging.py`：JSON 日志行携带 trace_id，便于与错误响应、告警串联
+- `app/core/metrics.py`：进程内线程安全指标聚合；`GET /api/metrics` 返回请求 P95、工具调用成功率与护栏通过率，多实例聚合留给 Langfuse
 
 ---
 
