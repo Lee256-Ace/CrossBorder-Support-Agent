@@ -1,8 +1,8 @@
 import asyncio
 from sqlalchemy import select
 from app.core.database import engine, async_session
+from app.models import ApprovalRequest, Order  # noqa: F401  触发模型注册
 from app.models.base import Base
-from app.models.order import Order
 
 async def init_and_seed():
     print("⏳ 正在连接 PostgreSQL 并建表...")

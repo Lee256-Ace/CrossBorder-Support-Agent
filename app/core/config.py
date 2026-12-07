@@ -36,6 +36,18 @@ class Settings(BaseSettings):
     RAG_RERANK_CANDIDATES: int = 8
     # 重排相关性阈值：低于该分数的片段不会进入最终上下文
     RAG_RERANK_THRESHOLD: float = 0.45
+
+    # 合规护栏：草稿连续未通过的次数上限，超过则转人工审批
+    GUARDRAIL_MAX_ATTEMPTS: int = 2
+
+    # Human-in-the-loop：风险分与退款金额阈值
+    HUMAN_APPROVAL_RISK_THRESHOLD: float = 0.7
+    HUMAN_APPROVAL_AMOUNT_THRESHOLD: float = 100.0
+    # 待审批工单告警：留空则不推送，仅落库供工作台拉取
+    APPROVAL_WEBHOOK_URL: str = ""
+    # Webhook 推送超时（秒）
+    APPROVAL_WEBHOOK_TIMEOUT_SECONDS: float = 5.0
+
     
     # 4. 安全密钥 (用于管理员登录)
     SECRET_KEY: str = "dev-secret-key-change-in-production"

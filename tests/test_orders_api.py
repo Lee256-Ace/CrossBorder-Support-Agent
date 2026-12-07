@@ -91,7 +91,11 @@ async def test_order_not_found_returns_404(client):
     resp = await client.get("/api/orders/NOT-EXIST")
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "订单不存在"
+    body = resp.json()
+    assert body["code"] == "not_found"
+    assert body["message"] == "订单不存在"
+    assert body["trace_id"]
+    assert resp.headers["X-Trace-ID"] == body["trace_id"]
 
 
 async def test_extended_columns_are_returned(client, db_session):

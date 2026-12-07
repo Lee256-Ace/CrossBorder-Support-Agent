@@ -68,6 +68,19 @@ class AgentState(TypedDict):
     # 护栏打回意见；非空表示草稿需要重写
     critique: NotRequired[str | None]
 
+    # 护栏已拦截次数；达到上限后转人工审批
+    guardrail_attempts: NotRequired[int]
+
+    # 是否需要人工审批，以及触发原因 / 来源（risk 或 guardrail）
+    approval_required: NotRequired[bool]
+    approval_reason: NotRequired[str | None]
+    approval_kind: NotRequired[str | None]
+
+    # 人工审批决定：由 /api/approvals/{thread_id}/resume 注入
+    approval_decision: NotRequired[dict[str, Any] | None]
+    # approved / rejected；一旦批准，后续护栏不再重复挂起
+    approval_status: NotRequired[str | None]
+
 
 def build_initial_state(
     *,
@@ -105,4 +118,10 @@ def build_initial_state(
         "risk_score": 0.0,
         "retrieved_docs": [],
         "critique": None,
+        "guardrail_attempts": 0,
+        "approval_required": False,
+        "approval_reason": None,
+        "approval_kind": None,
+        "approval_decision": None,
+        "approval_status": None,
     }

@@ -1,37 +1,39 @@
 """LangGraph 图装配入口。
 
-P3 入口闭环拓扑：
+P5 拓扑：
 
-    START → load_order ─┬→ verify_identity ─┬→ router ─┬→ order_agent（真实）─┐
-                        │                   │           ├→ rag_agent（真实）  ─┤→ response_synthesizer → END
-                        │                   │           ├→ human_review（占位）→ END
-                        │                   │           └→ fallback（占位）   ─┘
+    START → load_order ─┬→ verify_identity ─┬→ router ─┬→ order_agent ─┐
+                        │                   │           ├→ rag_agent   ─┤→ response_synthesizer
+                        │                   │           └→ fallback    ─┘        ↓
+                        │                   │                                guardrail
+                        │                   │                    ┌────────────┼────────────┐
+                        │                   │                    ↓            ↓            ↓
+                        │                   │             response_synthesizer  human_approval  END
+                        │                   │              （Self-Correction）（HITL 挂起）
                         └→ END（加载失败）  └→ END（核验失败）
 
-load_order 把 platform + order_id 转换成可信的 unified_order；
-verify_identity 校验买家身份；任一步失败都直接短路，不进入 Router。
-业务分支统一经 response_synthesizer 收口，human_review 留给 P5 的 HITL。
+- guardrail 位于所有对外回复之后，规则 + Policy LLM 双重审查；
+- 未通过且未超过重试上限时写 ``critique``，回边到 Synthesizer 重写；
+- 超过上限、风险分过高、大额退款或理赔关键词触发 ``human_approval``；
+- 有 Checkpointer 时在 ``human_approval`` 前静态挂起，等待人工恢复。
 """
 
 from typing import Any
 
-from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.entry import load_order_node, verify_identity_node
+from app.agents.human_approval import human_approval_node
 from app.agents.order_agent import order_agent_node
 from app.agents.rag_agent import rag_agent_node
 from app.agents.router import router_node
 from app.agents.state import AgentState, Intent
 from app.agents.synthesizer import response_synthesizer_node
+from app.guardrails.node import guardrail_node, route_after_guardrail
 
-# 风险分达到该阈值直接转人工审批（P5 接入真正的 HITL 挂起）
-RISK_THRESHOLD = 0.7
+_ROUTE_NODES = ("order_agent", "rag_agent", "fallback")
 
-_ROUTE_NODES = ("order_agent", "rag_agent", "human_review", "fallback")
-
-
-# 业务分支统一经 Synthesizer 收口；人工审批留给 P5 的 HITL
+# 业务分支统一经 Synthesizer → Guardrail 收口
 _SYNTHESIZED_NODES = ("order_agent", "rag_agent", "fallback")
 
 
@@ -46,10 +48,7 @@ def route_after_verify(state: AgentState) -> str:
 
 
 def route_after_router(state: AgentState) -> str:
-    """条件边策略：高风险优先转人工，其余按意图分流。"""
-    if state.get("risk_score", 0.0) >= RISK_THRESHOLD:
-        return "human_review"
-
+    """按意图分流；高风险判断在护栏之后统一进行，确保先有可审查的草稿。"""
     intent = state.get("intent", Intent.OTHER)
     if intent == Intent.TROUBLESHOOTING:
         return "rag_agent"
@@ -58,18 +57,15 @@ def route_after_router(state: AgentState) -> str:
     return "fallback"
 
 
-def human_review_stub(state: AgentState) -> dict[str, Any]:
-    """占位：高风险请求转人工审批。"""
-    return {"messages": [AIMessage(content="[占位] 该请求已转人工审批。")]}
-
-
 def fallback_stub(state: AgentState) -> dict[str, Any]:
     """占位：意图不明确时的兜底回复。"""
+    from langchain_core.messages import AIMessage
+
     return {"messages": [AIMessage(content="[占位] 兜底节点：请补充更多信息。")]}
 
 
 def build_graph(checkpointer: Any | None = None):
-    """组装并编译状态图；传入 checkpointer 时启用多轮状态持久化。"""
+    """组装并编译状态图；传入 checkpointer 时启用多轮持久化与 HITL 挂起。"""
     builder = StateGraph(AgentState)
 
     builder.add_node("load_order", load_order_node)
@@ -77,9 +73,10 @@ def build_graph(checkpointer: Any | None = None):
     builder.add_node("router", router_node)
     builder.add_node("order_agent", order_agent_node)
     builder.add_node("rag_agent", rag_agent_node)
-    builder.add_node("human_review", human_review_stub)
     builder.add_node("fallback", fallback_stub)
     builder.add_node("response_synthesizer", response_synthesizer_node)
+    builder.add_node("guardrail", guardrail_node)
+    builder.add_node("human_approval", human_approval_node)
 
     builder.add_edge(START, "load_order")
     builder.add_conditional_edges(
@@ -99,7 +96,19 @@ def build_graph(checkpointer: Any | None = None):
     )
     for name in _SYNTHESIZED_NODES:
         builder.add_edge(name, "response_synthesizer")
-    builder.add_edge("response_synthesizer", END)
-    builder.add_edge("human_review", END)
 
-    return builder.compile(checkpointer=checkpointer)
+    builder.add_edge("response_synthesizer", "guardrail")
+    builder.add_conditional_edges(
+        "guardrail",
+        route_after_guardrail,
+        {
+            "retry": "response_synthesizer",
+            "human_approval": "human_approval",
+            "end": END,
+        },
+    )
+    builder.add_edge("human_approval", END)
+
+    # 静态断点需要 Checkpointer 才能持久化并恢复；无状态模式直接执行节点
+    interrupt = ["human_approval"] if checkpointer is not None else None
+    return builder.compile(checkpointer=checkpointer, interrupt_before=interrupt)

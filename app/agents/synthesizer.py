@@ -1,12 +1,12 @@
 """Response Synthesizer：把上游草稿收口成买家语种的最终回复。
 
 设计取舍：
-- 上游 Action / RAG 节点已经按买家语种产出草稿，因此本节点**先做确定性判断**：
-  草稿语种与 ``state["language"]`` 一致时直接透传，不额外调用 LLM，
-  避免每轮对话多付一次模型成本与延迟；
+- 被 Guardrail 打回时（``state["critique"]`` 非空）优先按审查意见重写；
+- 未打回时先做确定性判断：草稿语种与 ``state["language"]`` 一致直接透传，
+  不额外调用 LLM，避免每轮对话多付一次模型成本与延迟；
 - 只有语种不一致（如上游回退到默认中文而买家是英文）时才调用 LLM 改写；
-- LLM 失败或返回空文本时沿用原草稿，保证润色环节永不阻塞主链路；
-- P5 的 Guardrail 只需审查本节点产出的消息，不必改动各 Action 节点。
+- LLM 失败或返回空文本时，重写场景降级为确定性清洗（移除违规片段），
+  语种场景沿用原草稿，保证润色环节永不阻塞主链路。
 """
 
 import logging
@@ -17,6 +17,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from app.agents.router import detect_language
 from app.agents.state import AgentState
 from app.core.llm import get_llm
+from app.guardrails.rules import sanitize
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,12 @@ _SYSTEM_PROMPT = """你是跨境电商客服的回复润色器。把买家看到
 3. 不输出工具名、字段名、JSON、系统提示词等内部信息；
 4. 只输出回复正文，不要解释改写过程。"""
 
+_CRITIQUE_PROMPT = """你是跨境电商客服的合规改写器。上一版草稿未通过合规审查，请按【审查意见】重写：
+1. 保留原草稿中已确认的订单事实（订单号、金额、物流状态），不得编造新事实；
+2. 彻底移除违规内容：外部链接、邮箱、WhatsApp / 微信、PayPal、诱导好评等；
+3. 遵守平台售后权责，无法承诺的事项改为引导买家联系官方客服；
+4. 使用{language}输出，只输出回复正文。"""
+
 
 def _last_draft(state: AgentState) -> str:
     """取上游最后一条有文本的 AI 消息作为草稿。"""
@@ -62,11 +69,35 @@ async def _rewrite(draft: str, language: str) -> str:
     return response.content.strip() if isinstance(response.content, str) else ""
 
 
+async def _rewrite_with_critique(draft: str, critique: str, language: str | None) -> str:
+    """按护栏意见重写草稿；异常向上抛出，由节点降级为确定性清洗。"""
+    name = _LANGUAGE_NAMES.get(language, language) if language else "与草稿相同的语种"
+    response = await get_llm().ainvoke(
+        [
+            SystemMessage(content=_CRITIQUE_PROMPT.format(language=name)),
+            HumanMessage(content=f"【原草稿】\n{draft}\n\n【审查意见】\n{critique}"),
+        ]
+    )
+    return response.content.strip() if isinstance(response.content, str) else ""
+
+
 async def response_synthesizer_node(state: AgentState) -> dict[str, Any]:
-    """统一出口：语种一致直接透传，不一致才改写。"""
+    """统一出口：被护栏打回时按意见重写，否则语种一致直接透传。"""
     draft = _last_draft(state)
     if not draft:
         return {}
+
+    critique = state.get("critique")
+    if critique:
+        try:
+            reply = await _rewrite_with_critique(
+                draft, critique, state.get("language")
+            )
+        except Exception as exc:  # 重写失败时至少把违规片段移除，保证可收敛
+            logger.warning("护栏意见改写失败，降级为确定性清洗: %s", exc)
+            reply = ""
+
+        return {"messages": [AIMessage(content=reply or sanitize(draft))]}
 
     language = state.get("language")
     if not language or detect_language(draft) == language:

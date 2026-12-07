@@ -121,7 +121,7 @@ async def test_router_dispatches_by_intent(text, expected_intent, expected_marke
     assert expected_marker in result["messages"][-1].content
 
 
-async def test_high_risk_goes_to_human_review():
+async def test_high_risk_goes_to_human_approval():
     """风险分达到阈值时，即使意图是物流也应优先转人工。"""
     result = await _run("包裹丢了，我要起诉你们")
 

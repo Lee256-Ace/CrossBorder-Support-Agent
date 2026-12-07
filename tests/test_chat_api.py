@@ -67,6 +67,9 @@ async def test_chat_success_returns_reply_and_metadata(client, monkeypatch):
         "order_id": "SHP-9021",
         "intent": "address_change",
         "is_verified": True,
+        "status": "completed",
+        "approval_id": None,
+        "approval_reason": None,
     }
     assert "update_shipping_address" in fake_llm.bound_tool_names
 
@@ -137,4 +140,7 @@ async def test_chat_returns_503_when_graph_fails(client, monkeypatch):
     response = await client.post("/api/chat", json=_payload())
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "对话服务暂时不可用，请稍后重试。"
+    body = response.json()
+    assert body["code"] == "service_unavailable"
+    assert body["message"] == "对话服务暂时不可用，请稍后重试。"
+    assert body["trace_id"]
