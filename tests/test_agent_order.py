@@ -140,6 +140,61 @@ async def test_tool_error_is_reported_not_faked(monkeypatch):
     assert "不存在" in payload["error"]
 
 
+class FailingLLM:
+    """模拟模型超时 / 限流等异常。"""
+
+    def bind_tools(self, tools):
+        return self
+
+    async def ainvoke(self, messages):
+        raise TimeoutError("Request timed out")
+
+
+class FlakyLLM:
+    """第一轮返回工具调用，第二轮抛超时。"""
+
+    def __init__(self, first: AIMessage):
+        self._first = first
+        self.calls = 0
+
+    def bind_tools(self, tools):
+        return self
+
+    async def ainvoke(self, messages):
+        self.calls += 1
+        if self.calls == 1:
+            return self._first
+        raise TimeoutError("Request timed out")
+
+
+async def test_llm_timeout_degrades_to_fallback(monkeypatch):
+    """模型首轮就超时：返回诚实兜底，不抛出异常、不调用工具。"""
+    monkeypatch.setattr(order_agent_module, "get_llm", lambda: FailingLLM())
+
+    update = await order_agent_node(_state())
+
+    assert "稍后核实" in update["messages"][-1].content
+    assert not any(isinstance(m, ToolMessage) for m in update["messages"])
+
+
+async def test_llm_timeout_after_tool_keeps_tool_result(monkeypatch):
+    """工具已执行后模型超时：保留工具结果，但只给“无法确认结果”的兜底。"""
+    tool_call = _tool_call(
+        "update_shipping_address",
+        {"order_id": "SHP-9021", "new_address": "500 Market St"},
+    )
+    fake = FlakyLLM(tool_call)
+    monkeypatch.setattr(order_agent_module, "get_llm", lambda: fake)
+
+    update = await order_agent_node(_state())
+
+    tool_messages = [m for m in update["messages"] if isinstance(m, ToolMessage)]
+    assert len(tool_messages) == 1
+    assert json.loads(tool_messages[0].content)["ok"] is True
+    assert "稍后核实" in update["messages"][-1].content
+    assert fake.calls == 2
+
+
 async def test_tool_loop_is_bounded_and_falls_back_to_human(monkeypatch):
     """模型反复请求工具时，达到轮次上限必须转人工。"""
     looping = _tool_call(

@@ -34,6 +34,9 @@ _VERIFICATION_PROMPT = (
     "为保护账户安全，请先完成身份核验：提供下单邮箱后 4 位或原收货邮编。"
 )
 
+# LLM 超时 / 限流 / 接口异常时的诚实兜底：不确认成功，也不谎称失败。
+_LLM_FAILURE_REPLY = "系统暂时无法确认操作结果，请稍后核实或联系人工客服。"
+
 
 def _system_prompt(state: AgentState) -> str:
     order = state.get("unified_order") or {}
@@ -107,8 +110,25 @@ async def order_agent_node(state: AgentState) -> dict[str, Any]:
     new_messages: list[BaseMessage] = []
     bound_llm = get_llm().bind_tools(tools)
 
-    for _ in range(MAX_TOOL_ROUNDS):
-        response = await bound_llm.ainvoke(conversation)
+    for round_index in range(MAX_TOOL_ROUNDS):
+        try:
+            response = await bound_llm.ainvoke(conversation)
+        except Exception as exc:
+            # 模型超时 / 限流 / 接口异常：保留已完成的消息与工具结果，
+            # 追加诚实兜底，避免一次模型故障让整个请求 503。
+            logger.warning(
+                "订单 %s 第 %s 轮 LLM 调用失败，降级为兜底提示: %s",
+                order_id,
+                round_index + 1,
+                exc,
+            )
+            return {
+                "messages": [
+                    *new_messages,
+                    AIMessage(content=_LLM_FAILURE_REPLY),
+                ]
+            }
+
         conversation.append(response)
         new_messages.append(response)
 

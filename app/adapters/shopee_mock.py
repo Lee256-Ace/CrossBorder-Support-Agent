@@ -24,6 +24,8 @@ _RAW_ORDERS: dict[str, dict] = {
             {"item_sku": "SKU-RICE-02", "item_name": "智能电饭煲", "model_quantity_purchased": 1}
         ],
         "buyer_username": "aisyah_92",
+        # 东南亚平台常用手机号做身份核验，统一模型复用邮箱后缀字段
+        "buyer_phone": "+601234568892",
         "message": "Boleh COD? Kalau rosak saya nak refund",
         "logistics": [
             {"status": "LOGISTICS_PICKUP_DONE", "city": "Kuala Lumpur", "update_time": "2026-11-20T08:30:00+08:00"}
@@ -89,6 +91,9 @@ class ShopeeMockAdapter(BasePlatformAdapter):
             sku=items[0]["item_sku"] if items else None,
             is_cod=bool(raw.get("cod", False)),
             shipment_events=events,
+            customer_email_suffix=(
+                str(raw["buyer_phone"])[-4:] if raw.get("buyer_phone") else None
+            ),
         )
 
 
