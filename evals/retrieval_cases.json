@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "离线检索评估集：query 与说明书片段的对应关系。relevant_ids 必须存在于 data/manuals 解析出的片段中。",
+  "cases": [
+    {
+      "id": "cm200-e04-zh",
+      "query": "咖啡机红灯闪烁 E04，水箱缺水怎么办",
+      "sku": "SKU-CM200",
+      "relevant_ids": ["SKU-CM200:p1:c1"]
+    },
+    {
+      "id": "cm200-descale-zh",
+      "query": "除垢灯一直亮，应该怎么除垢",
+      "sku": "SKU-CM200",
+      "relevant_ids": ["SKU-CM200:p2:c1"]
+    },
+    {
+      "id": "cm200-e04-de",
+      "query": "Mein Gerät blinkt rot (Fehler E04) und startet nicht",
+      "sku": "SKU-CM200",
+      "relevant_ids": ["SKU-CM200:p1:c1"]
+    },
+    {
+      "id": "lamp-setup-zh",
+      "query": "护眼台灯安装好之后怎么开机",
+      "sku": "SKU-LAMP-01",
+      "relevant_ids": ["SKU-LAMP-01:p1:c1"]
+    },
+    {
+      "id": "lamp-adapter-zh",
+      "query": "指示灯闪烁，电源适配器需要多少伏",
+      "sku": "SKU-LAMP-01",
+      "relevant_ids": ["SKU-LAMP-01:p1:c1"]
+    },
+    {
+      "id": "rice-cod-zh",
+      "query": "电饭煲货到付款，签收前要检查什么",
+      "sku": "SKU-RICE-02",
+      "relevant_ids": ["SKU-RICE-02:p1:c1"]
+    },
+    {
+      "id": "rice-damage-zh",
+      "query": "内胆变形或者通电没有显示，可以拒收吗",
+      "sku": "SKU-RICE-02",
+      "relevant_ids": ["SKU-RICE-02:p1:c1"]
+    }
+  ]
+}
