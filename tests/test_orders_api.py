@@ -153,3 +153,42 @@ async def test_unknown_status_fails_validation(client, db_session):
 
     with pytest.raises(Exception):
         await client.get("/api/orders/ORD-BAD-STATUS")
+
+
+async def test_adapter_order_is_resolved_before_database(client):
+    """适配器是平台订单的事实来源：库里没有 SHP-9021 也应能查到。"""
+    resp = await client.get("/api/orders/SHP-9021")
+
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["order_id"] == "SHP-9021"
+    assert payload["platform"] == "shopify"
+    assert payload["sku"] == "SKU-LAMP-01"
+    assert "customer_email_suffix" not in payload
+
+
+async def test_platform_query_filters_resolution(client):
+    """显式指定不匹配的平台时，不应继续跨平台兜底。"""
+    resp = await client.get("/api/orders/SHP-9021", params={"platform": "amazon"})
+
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "not_found"
+
+
+async def test_api_and_graph_share_the_same_order_snapshot(client):
+    """同一订单经 HTTP 接口与图入口解析后，除身份核验字段外必须完全一致。"""
+    from app.agents.entry import load_order_node
+    from app.agents.state import build_initial_state
+    from app.schemas.unified import Platform
+
+    api_payload = (await client.get("/api/orders/AMZ-1001")).json()
+    update = await load_order_node(
+        build_initial_state(platform=Platform.AMAZON, order_id="AMZ-1001")
+    )
+
+    snapshot = update["unified_order"]
+    assert api_payload == {
+        key: value
+        for key, value in snapshot.items()
+        if key != "customer_email_suffix"
+    }

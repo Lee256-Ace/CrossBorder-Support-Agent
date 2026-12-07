@@ -10,8 +10,8 @@ from typing import Any
 from langchain_core.messages import AIMessage
 
 from app.adapters.base import AdapterError
-from app.adapters.factory import get_adapter
 from app.agents.state import AgentState
+from app.services.orders import resolve_order
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,8 @@ async def load_order_node(state: AgentState) -> dict[str, Any]:
         }
 
     try:
-        order = await get_adapter(platform).fetch_order(order_id)
+        # 与 /api/orders 共用解析顺序：适配器优先，本地数据库兜底
+        order = await resolve_order(order_id, platform=platform)
     except AdapterError as exc:
         logger.warning("加载订单 %s 失败: %s", order_id, exc)
         return {

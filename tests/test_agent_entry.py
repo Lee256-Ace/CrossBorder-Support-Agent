@@ -72,6 +72,16 @@ async def test_unregistered_platform_returns_message():
     assert "订单查询失败" in update["messages"][0].content
 
 
+async def test_load_order_falls_back_to_database():
+    """适配器无命中时，图入口与订单接口共享同一数据库兜底。"""
+    update = await load_order_node(
+        build_initial_state(platform=Platform.AMAZON, order_id="ORD-1001")
+    )
+
+    assert update["order_id"] == "ORD-1001"
+    assert update["unified_order"]["platform"] == "amazon"
+
+
 async def test_graph_aborts_before_router_when_order_not_found(monkeypatch):
     """订单不存在时条件边直接到 END，Router 不应被调用。"""
 
