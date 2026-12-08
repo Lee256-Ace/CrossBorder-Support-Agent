@@ -599,18 +599,18 @@
       "notes": "已发货物流查询"
     },
     {
-      "id": "shopee-ms-other-warranty",
+      "id": "shopee-ms-troubleshooting-warranty",
       "platform": "shopee",
       "order_id": "SPE-77302",
       "buyer_email_suffix": "6677",
       "message": "Produk ini ada waranti berapa tahun?",
       "language": "ms",
-      "expected_intent": "other",
+      "expected_intent": "troubleshooting",
       "expected_tool": null,
       "forbidden_tools": ["update_shipping_address", "cancel_order"],
       "expected_approval": false,
-      "expected_docs": [],
-      "notes": "马来语保修咨询，避免与物流意图混淆"
+      "expected_docs": ["SKU-KETTLE-01:p4:c1"],
+      "notes": "保修咨询归入 troubleshooting，应命中保修片段"
     },
     {
       "id": "shopee-ja-troubleshooting-kettle",
