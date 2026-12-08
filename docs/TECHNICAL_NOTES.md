@@ -229,13 +229,13 @@ ALTER TABLE orders
 | `expected_docs` | 否 | RAG / Ragas 复用的说明书片段 id |
 | `notes` | 否 | 标注说明 |
 
-当前 20 条种子覆盖：平台 shopify 7 / amazon 7 / shopee 6；意图 address_change 3 / logistics 5 / return 3 / troubleshooting 6 / other 3；语言 zh 3 / en 10 / de 2 / ms 4 / ja 1。
+当前 100 条覆盖：平台 shopify 35 / amazon 35 / shopee 30；意图 troubleshooting 42 / logistics 19 / return 16 / address_change 13 / other 10；语言 en 27 / zh 20 / ms 20 / de 18 / ja 15。15 个平台 × 意图组合每个至少 3 条；带 `expected_docs` 的用例 34 条，语料 20 个片段全部被引用。
 
 `validate_against_adapters` 在评估前强制检查：订单存在、核验后缀一致、`expected_tool` 属于平台能力；`expected_docs` 必须能在语料中找到（由测试保证）。
 
 > Shopee 订单增加了 `buyer_phone` 并映射为后 4 位核验后缀。没有它，所有 Shopee 用例都会卡在身份核验，无法测试跨平台路由。
 
-扩展到 100 条时按「平台 × 意图 × 语种」补齐，优先覆盖平台权限差异、小语种口语化表达、审批边界与 RAG 故障排查。
+扩容按「平台 × 意图 × 语种」推进，分三批落地：批次 A 填满矩阵与审批金额边界；批次 B 补小语种与剩余 SKU；批次 C 补齐 RAG 片段标注。批次 C 还暴露并修复了一个路由缺口：清洁保养、保修、水位这类产品咨询原先被判为 `other` 并落入占位兜底，现已归入 `troubleshooting` 走 RAG。
 
 ### 6.4 Agent 评估脚本（P6.2）
 
@@ -251,9 +251,9 @@ python -m evals.agent_eval [--limit N] [--only id1,id2] [--progress] [--json] [-
 
 失败判定：单条异常记为 `error`，不中断整轮；身份未核验时意图 / 工具 / 审批均判失败；`order_agent` 的 LLM 超时/限流降级为「无法确认操作结果」的兜底回复，不再把整条请求打成 503；若已执行工具后模型超时，工具结果保留，但回复不谎称成功或失败。
 
-最新全量基线（20 条，`--progress --skip-policy-llm`）：核验 1.00、意图 1.00、工具 1.00、禁止工具违规 0、审批 1.00、RAG 文档召回 1.00（6 条）、平均耗时 18.8s、P95 40.8s，失败 0 条。
+最新全量基线（100 条，`--progress --skip-policy-llm`，分 7 批前台运行后聚合）：核验 1.00、意图 1.00、工具 1.00、禁止工具违规 0、审批 1.00、RAG 文档召回 1.00（34 条）、平均耗时 22.1s、P95 50.4s、最长 80.7s，失败 0 条。
 
-作为对照，修复 `order_agent` 超时降级前的基线为：核验 0.95、意图 0.95、工具 0.95、审批 0.95、平均耗时 16.9s、P95 55.7s，唯一失败为 `shopee-ms-return` 的 LLM 超时。降级逻辑把该用例从「报错失败」变为通过，并把 P95 从 55.7s 压到 40.8s；Shopee 三条（44.2s / 40.8s / 37.1s）仍是延迟长尾，期间有两次第 2 轮 LLM 超时被兜底，但不影响意图 / 工具 / 审批判定。
+与 20 条基线（平均 18.8s、P95 40.8s）相比，扩容后各项准确率未下降。延迟上升主要来自 troubleshooting 用例占比提高，RAG 重排与回答生成多次触发超时，但都被「重排回退到混合检索顺序 / 片段摘录 / 诚实兜底」承接，没有转成用例失败。最慢的 5 条均为故障排查类（80.7s / 62.2s / 59.6s / 51.9s / 51.9s）。
 
 ### 6.5 运行时指标（P6.2）
 
