@@ -39,6 +39,11 @@ def test_detect_language(text, expected):
         ("我要修改收货地址", Intent.ADDRESS_CHANGE),
         ("这个商品我要退货", Intent.RETURN),
         ("设备安装后报错，无法使用", Intent.TROUBLESHOOTING),
+        ("破壁机刀片和杯体应该怎么清洗？", Intent.TROUBLESHOOTING),
+        ("Wie reinige ich den Mixer nach dem Gebrauch?", Intent.TROUBLESHOOTING),
+        ("ミキサーの保証期間はどのくらいですか？", Intent.TROUBLESHOOTING),
+        ("电水壶最低和最高水位是多少？", Intent.TROUBLESHOOTING),
+        ("Adakah produk ini ada waranti?", Intent.TROUBLESHOOTING),
         ("你好，想咨询一下", Intent.OTHER),
     ],
 )

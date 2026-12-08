@@ -33,7 +33,7 @@ intent 只能取以下五个值之一：
 - logistics：物流进度、清关、包裹延误或丢失
 - address_change：修改收货地址
 - return：退货、退款、换货
-- troubleshooting：安装、使用故障、报错
+- troubleshooting：安装、使用、清洁保养、保修、报错等产品使用咨询
 - other：其他咨询
 
 language 使用 ISO 639-1 语种码（如 zh / en / ja / ko / de）。
@@ -65,9 +65,36 @@ _INTENT_KEYWORDS: dict[Intent, tuple[str, ...]] = {
         "安装",
         "无法使用",
         "不能用",
+        "保养",
+        "清洁",
+        "清洗",
+        "除垢",
+        "保修",
+        "水位",
+        "使用说明",
         "error",
         "not working",
         "fehler",
+        "clean",
+        "maintenance",
+        "descale",
+        "warranty",
+        "guarantee",
+        "water level",
+        "how to use",
+        "reinig",
+        "pflege",
+        "entkalk",
+        "garantie",
+        "wasserstand",
+        "保証",
+        "手入れ",
+        "掃除",
+        "penyelenggaraan",
+        "cuci",
+        "jaminan",
+        "waranti",
+        "tahap air",
     ),
 }
 
