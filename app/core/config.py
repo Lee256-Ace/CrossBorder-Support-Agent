@@ -49,6 +49,15 @@ class Settings(BaseSettings):
     APPROVAL_WEBHOOK_TIMEOUT_SECONDS: float = 5.0
 
     
+    # Langfuse 可观测：Public / Secret Key 同时配置才启用
+    # 任一为空则追踪整体降级为 no-op，不导入 langfuse、不发任何网络请求
+    LANGFUSE_PUBLIC_KEY: str = ""
+    LANGFUSE_SECRET_KEY: str = ""
+    # 自建实例改为自己的地址；默认指向 Langfuse Cloud
+    LANGFUSE_HOST: str = "https://cloud.langfuse.com"
+    # 环境标签，便于在同名项目下区分 dev / staging / prod
+    LANGFUSE_ENVIRONMENT: str = ""
+
     # 4. 安全密钥 (用于管理员登录)
     SECRET_KEY: str = "dev-secret-key-change-in-production"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480

@@ -23,6 +23,7 @@ from app.agents.graph import build_graph
 from app.agents.state import Intent, build_initial_state
 from app.core.database import get_db
 from app.core.metrics import metrics
+from app.core.observability import build_trace_config
 from app.schemas.unified import Platform
 from app.services.alerts import notify_pending_approval
 from app.services.approvals import upsert_pending
@@ -180,7 +181,20 @@ async def chat(
     db: AsyncSession = Depends(get_db),
 ) -> ChatResponse:
     conversation_id = request.conversation_id or uuid4().hex
-    config = {"configurable": {"thread_id": conversation_id}}
+    # 未配置 Langfuse 时 build_trace_config 返回空 dict，合并后行为不变
+    config = {
+        "configurable": {"thread_id": conversation_id},
+        **build_trace_config(
+            name="chat",
+            trace_id=getattr(http_request.state, "trace_id", None),
+            session_id=conversation_id,
+            metadata={
+                "platform": str(request.platform),
+                "order_id": request.order_id,
+            },
+            tags=["chat"],
+        ),
+    }
     graph = getattr(http_request.app.state, "graph", None) or _stateless_graph
     has_checkpointer = getattr(graph, "checkpointer", None) is not None
 

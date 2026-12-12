@@ -6,6 +6,7 @@ from app.agents.checkpoint import close_checkpointer, init_checkpointer
 from app.agents.graph import build_graph
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.observability import flush_tracing
 from app.core.trace import TraceIdMiddleware
 from app.routers.approvals import router as approvals_router
 from app.routers.chat import router as chat_router
@@ -21,6 +22,8 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        # 先上报缓冲的追踪数据，再关闭数据库连接；未启用 Langfuse 时为空操作
+        flush_tracing()
         await close_checkpointer()
 
 

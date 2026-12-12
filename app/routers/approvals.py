@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import AppError
+from app.core.observability import build_trace_config
 from app.services.approvals import decide, list_pending
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,19 @@ async def resume_approval(
             status_code=503,
         )
 
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {
+        "configurable": {"thread_id": thread_id},
+        **build_trace_config(
+            name="approval_resume",
+            trace_id=getattr(request.state, "trace_id", None),
+            session_id=thread_id,
+            metadata={
+                "approved": decision.approved,
+                "reviewer": decision.reviewer,
+            },
+            tags=["approval"],
+        ),
+    }
     snapshot = await graph.aget_state(config)
     if not snapshot.values:
         raise AppError("approval_not_found", "未找到该会话。", status_code=404)
