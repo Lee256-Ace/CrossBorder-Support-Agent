@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: 单元测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - name: 安装依赖
+        run: uv sync --frozen
+      - name: 运行测试
+        run: uv run pytest -q
+
+  eval:
+    name: 评估与基线对比
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Agent smoke 需要 Chroma；检索评估用 EphemeralClient，不依赖该服务
+    services:
+      chroma:
+        image: chromadb/chroma:1.5.9
+        ports:
+          - 8001:8000
+    env:
+      CHROMA_HOST: localhost
+      CHROMA_PORT: "8001"
+      # CI 一律使用离线哈希向量，避免 embedding 网络依赖
+      EMBEDDING_MODEL: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - name: 安装依赖
+        run: uv sync --frozen
+
+      - name: 离线检索评估（全量 34 条，硬门禁）
+        run: uv run python -m evals.retrieval_eval --json > retrieval.json
+
+      - name: 检测 LLM Key
+        id: llm
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          if [ -n "$LLM_API_KEY" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 LLM_API_KEY，跳过 Agent smoke（fork PR 无 secrets 属预期）"
+          fi
+
+      - name: 等待 Chroma 就绪
+        if: steps.llm.outputs.available == 'true'
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8001/api/v2/heartbeat && exit 0
+            sleep 2
+          done
+          echo "Chroma 未就绪" && exit 1
+
+      - name: 构建说明书索引（哈希向量）
+        if: steps.llm.outputs.available == 'true'
+        run: uv run python -m app.rag.ingestion --data-dir ./data/manuals
+
+      - name: Agent smoke（抽样 3 条）
+        if: steps.llm.outputs.available == 'true'
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+        run: |
+          # vars 未配置时回退到 .env.example 的默认值
+          export LLM_BASE_URL="${LLM_BASE_URL:-https://api.openai.com/v1}"
+          export LLM_MODEL="${LLM_MODEL:-gpt-4o-mini}"
+          uv run python -m evals.agent_eval --limit 3 --skip-policy-llm --json --progress > agent.json
+
+      - name: 生成对比报告（写入 Step Summary）
+        if: always()
+        run: |
+          ARGS="--retrieval retrieval.json"
+          # agent.json 存在且非空才纳入报告；agent_eval 步骤失败已由步骤退出码门禁
+          if [ -s agent.json ]; then
+            ARGS="$ARGS --agent agent.json"
+          fi
+          uv run python -m evals.compare_report $ARGS --output "$GITHUB_STEP_SUMMARY"

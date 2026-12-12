@@ -1,0 +1,72 @@
+{
+  "retrieval": {
+    "title": "检索评估（离线全量 · EphemeralClient + 哈希向量）",
+    "metrics": {
+      "recall_at_k": {
+        "baseline": 0.941,
+        "direction": "higher",
+        "tolerance": 0.0,
+        "enforce": true
+      },
+      "mrr_at_k": {
+        "baseline": 0.833,
+        "direction": "higher",
+        "tolerance": 0.0,
+        "enforce": true
+      }
+    }
+  },
+  "agent": {
+    "title": "Agent 评估（CI smoke 抽样，指标仅展示，不与全量基线硬比）",
+    "metrics": {
+      "errors": {
+        "baseline": 0,
+        "direction": "lower",
+        "tolerance": 0,
+        "enforce": true
+      },
+      "verification_rate": {
+        "baseline": 1.0,
+        "direction": "higher",
+        "tolerance": 0.05,
+        "enforce": false
+      },
+      "intent_accuracy": {
+        "baseline": 1.0,
+        "direction": "higher",
+        "tolerance": 0.05,
+        "enforce": false
+      },
+      "tool_accuracy": {
+        "baseline": 1.0,
+        "direction": "higher",
+        "tolerance": 0.05,
+        "enforce": false
+      },
+      "forbidden_violation_rate": {
+        "baseline": 0.0,
+        "direction": "lower",
+        "tolerance": 0.0,
+        "enforce": false
+      },
+      "approval_accuracy": {
+        "baseline": 1.0,
+        "direction": "higher",
+        "tolerance": 0.05,
+        "enforce": false
+      },
+      "doc_recall": {
+        "baseline": 1.0,
+        "direction": "higher",
+        "tolerance": 0.05,
+        "enforce": false
+      },
+      "latency_ms.p95": {
+        "baseline": 50400,
+        "direction": "lower",
+        "tolerance": 60000,
+        "enforce": false
+      }
+    }
+  }
+}
