@@ -25,7 +25,7 @@ graph LR
 | P3 | LangGraph 多 Agent 编排    | ✅ 核心完成（SSE 可选）    |
 | P4 | Agentic RAG             | ✅ 核心完成             |
 | P5 | 合规护栏与 Human-in-the-loop | ✅ 核心完成             |
-| P6 | 评估与可观测                  | 🔶 进行中（检索 / Agent / Ragas / Langfuse 已完成，CI 待补） |
+| P6 | 评估与可观测                  | ✅ 完成（检索 / Agent / Ragas / Langfuse / CI） |
 | P7 | 前端与部署                   | ⬜ 未开始             |
 
 > 状态口径：✅ 表示该阶段**验收标准已达成**，不代表清单全部完成；未勾选项均为主动顺延，已标注归属阶段。
@@ -181,7 +181,7 @@ graph LR
 
 ***
 
-## P6 · 评估与可观测 🔶（检索 / Agent / Ragas / Langfuse 已完成，CI 待补）
+## P6 · 评估与可观测 ✅（检索 / Agent / Ragas / Langfuse / CI）
 
 > 指标定义、数据集 schema、评估脚本与复现命令见 [`docs/TECHNICAL_NOTES.md`](TECHNICAL_NOTES.md) 第 6 节。
 
@@ -200,11 +200,14 @@ graph LR
 - [x] Langfuse 接入（Trace / Token / Latency）
   - `app/core/observability.py`：未配 Key 时整体 no-op；`X-Trace-ID` 复用为 Langfuse trace_id；`conversation_id` / `thread_id` 作为 session 聚合多轮
   - 覆盖 `POST /api/chat` 与 `POST /api/approvals/{thread_id}/resume` 两个图调用入口，进程退出前 flush 缓冲区
-- [ ] CI 中跑评估并输出对比报告
+- [x] CI 中跑评估并输出对比报告
+  - `.github/workflows/ci.yml`：单测 + 离线检索全量硬门禁 + Agent smoke 3 条（无 LLM Key 自动跳过）
+  - `evals/baseline.json` + `evals/compare_report.py`：基线契约与 Markdown 对比报告，写入 Actions Step Summary；enforce 指标退化时退出码 1
+  - Ragas 不进 CI（34 条约 25 分钟），本地按需跑；smoke 抽样指标只展示，不与全量基线硬比
 
 **验收标准**：输出 README 中五项指标的实测数值并与基线对比。
 
-> 现状：检索、Agent、Ragas 三类评估与 Langfuse 链路追踪均已具备；剩余项为 CI 中跑评估并输出对比报告。
+> 现状：P6 全部完成。README 已标注实测口径（Context Recall / Faithfulness / Agent 基线为实测，其余为目标态）；CI 每次 push / PR 自动产出检索与 smoke 的基线对比报告。
 
 ***
 

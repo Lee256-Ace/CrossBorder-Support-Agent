@@ -57,7 +57,7 @@ graph LR
 | 审批服务 | [app/services/orders.py](../app/services/orders.py) / [approvals.py](../app/services/approvals.py) / [alerts.py](../app/services/alerts.py) | 统一订单解析（适配器优先 + 数据库兜底）、工单持久化与 Webhook 告警 | ✅ |
 | 可观测 | [app/core/trace.py](../app/core/trace.py) / [errors.py](../app/core/errors.py) / [logging.py](../app/core/logging.py) / [metrics.py](../app/core/metrics.py) / [observability.py](../app/core/observability.py) | trace\_id、统一错误响应、JSON 日志、P95 / 工具成功率 / 护栏通过率快照、Langfuse 全链路 Trace | ✅ |
 | Schema | [app/schemas/unified.py](../app/schemas/unified.py) | `UnifiedOrder` / `UnifiedMessage` / `ShipmentEvent` 统一模型 | ✅ |
-| 评估 | [evals/](../evals/)（retrieval_eval.py / agent_eval.py / ragas_eval.py） | 离线检索评估、100 条 Agent 评估、Ragas 生成质量评估；CI 集成待补 | 🔶 |
+| 评估 | [evals/](../evals/)（retrieval_eval.py / agent_eval.py / ragas_eval.py / compare_report.py）+ [CI](../.github/workflows/ci.yml) | 离线检索评估、100 条 Agent 评估、Ragas 生成质量评估、CI 基线对比报告 | ✅ |
 | 前端 | `frontend/`（未创建） | Streamlit 仿真工作台 | ⬜ |
 
 ### 1.2 请求链路（订单查询）

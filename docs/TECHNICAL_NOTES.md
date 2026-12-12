@@ -310,7 +310,28 @@ python -m evals.ragas_eval --only shopify-zh-troubleshooting --json
 
 本地验证：以伪造 Key + 不可达 host 启动服务后，`POST /api/chat` 仍返回 200（追踪导出失败只影响平台侧数据，不进入主链路），说明可观测组件与业务链路已解耦。
 
-### 6.8 复现命令
+### 6.8 CI 集成（P6.5）
+
+工作流：`.github/workflows/ci.yml`，push / PR / 手动触发。按评估成本分层，避免每次流水线跑一小时：
+
+| 层级 | 内容 | 依赖 | 门禁 |
+| --- | --- | --- | --- |
+| test job | `pytest` 全量 | 无（离线） | 硬门禁 |
+| eval job · 检索 | 离线全量 34 条（EphemeralClient + 哈希向量） | 无 | 与基线硬对比（容差 0） |
+| eval job · Agent | smoke 3 条（`--limit 3 --skip-policy-llm`） | Chroma service + `secrets.LLM_API_KEY` | 仅门禁 `errors=0`，其余指标只展示 |
+| Ragas | 不进 CI | 34 条约 25 分钟，成本与收益不成比例 | 本地按需跑 |
+
+关键设计：
+
+- **抽样不与全量基线硬比**：3 条 smoke 不代表 100 条基线，除 `errors` 外指标均为展示性（enforce=false），防止抽样波动误伤流水线；
+- **报告契约数据驱动**：`evals/baseline.json` 按指标声明 `baseline / direction / tolerance / enforce`，`evals/compare_report.py` 不硬编码指标清单；指标为 None（如抽样无 `expected_docs`）记 skip 不门禁；
+- **报告出口**：Markdown 追加写入 `$GITHUB_STEP_SUMMARY`，在 Actions 运行页直接可见；任一 enforce 指标退化时脚本退出码 1，job 标红；
+- **无 Key 降级**：fork PR 拿不到 secrets，Agent smoke 自动跳过并输出 notice，检索对比与单测照常；`LLM_BASE_URL` / `LLM_MODEL` 走仓库 vars，留空回退 `.env.example` 默认值；
+- **CI 一律哈希向量**：`EMBEDDING_MODEL=""`，ingestion 与 agent_eval 使用同一离线集合，消除 embedding 网络依赖。
+
+启用 Agent smoke 需在仓库配置：`Settings → Secrets` 加 `LLM_API_KEY`；`Settings → Variables` 可选加 `LLM_BASE_URL` / `LLM_MODEL`（如 DashScope 兼容端点与模型）。
+
+### 6.9 复现命令
 
 ```bash
 # 全量测试
@@ -327,9 +348,13 @@ python -m evals.ragas_eval --only shopify-zh-troubleshooting --json
 
 # Ragas 生成质量评估（需先 uv sync --group eval）
 .venv/bin/python -m evals.ragas_eval --progress --workers 4
+
+# 本地生成基线对比报告（与 CI 同一入口）
+.venv/bin/python -m evals.retrieval_eval --json > /tmp/retrieval.json
+.venv/bin/python -m evals.compare_report --retrieval /tmp/retrieval.json
 ```
 
-### 6.9 当前局限
+### 6.10 当前局限
 
 - `faithfulness` 0.838 低于目标值，回答仍有片段外表述；
 - 真实 LLM 延迟偏高，且个别小语种请求会触发超时降级；

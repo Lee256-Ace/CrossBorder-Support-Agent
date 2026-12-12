@@ -131,6 +131,8 @@ graph TD
 > **Ragas 实测基线（34 条带 `expected_docs`）：** `context_recall` 1.000（34/34），`faithfulness` 0.838（29/34 有效，5 条判分超时记 NaN）。复现：`python -m evals.ragas_eval --progress --workers 4`（需 `uv sync --group eval`）。详细设计见 [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md) 第 6 节。
 >
 > **链路追踪：** 已接入 Langfuse（Trace / Token / Latency），在 `.env` 配置 `LANGFUSE_PUBLIC_KEY` 与 `LANGFUSE_SECRET_KEY` 后自动启用；任一为空则追踪整体降级为 no-op，离线开发与测试不受影响。
+>
+> **CI：** 每次 push / PR 自动运行单测与离线检索全量对比（硬门禁），配置 `secrets.LLM_API_KEY` 后附加 3 条 Agent smoke（仅门禁执行错误）；基线对比报告输出在 Actions Step Summary。基线契约见 `evals/baseline.json`，本地复现：`python -m evals.compare_report --retrieval <检索评估JSON>`。
 
 为避免“凭感觉调 Prompt”，项目已落地 100 条跨平台仿真多语言工单数据集，并已接入 **Ragas** 补充 Context Recall / Faithfulness 生成侧指标：
 
@@ -173,7 +175,8 @@ CrossBorder-Support-Agent/
 │   ├── schemas/                # UnifiedOrder / UnifiedMessage / ShipmentEvent
 │   ├── services/               # 订单解析、审批工单、告警
 │   └── main.py                 # FastAPI 异步入口与路由注册
-├── evals/                      # 检索评估（Recall@K / MRR）+ 100 条仿真工单评估 + Ragas 生成质量评估
+├── evals/                      # 检索评估（Recall@K / MRR）+ 100 条仿真工单评估 + Ragas 生成质量评估 + 基线对比报告
+├── .github/workflows/          # CI：单测 + 离线检索硬门禁 + Agent smoke 基线对比
 ├── data/manuals/               # 示例多 SKU 产品 PDF 说明书
 ├── alembic/                    # 数据库迁移
 ├── tests/                      # 单元 / 接口 / 图 / RAG / 评估测试
