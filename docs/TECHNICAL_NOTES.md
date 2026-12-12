@@ -96,7 +96,8 @@ ALTER TABLE orders
 - `TraceIdMiddleware`：优先复用 `X-Trace-ID`，否则生成；写入 `request.state` 与响应头
 - 统一错误响应 `app/core/errors.py`：业务异常 / HTTPException / 参数校验 / 未处理异常统一为 `code / message / trace_id`
 - `app/core/logging.py`：JSON 日志行携带 trace_id，便于与错误响应、告警串联
-- `app/core/metrics.py`：进程内线程安全指标聚合；`GET /api/metrics` 返回请求 P95、工具调用成功率与护栏通过率，多实例聚合留给 Langfuse
+- `app/core/metrics.py`：进程内线程安全指标聚合；`GET /api/metrics` 返回请求 P95、工具调用成功率与护栏通过率，多 worker 时每进程独立
+- `app/core/observability.py`：Langfuse 链路追踪，复用 `X-Trace-ID` 作为 trace_id，未配置 Key 时整体 no-op
 - `evals/agent_eval.py`：20 条仿真工单端到端评估（意图 / 工具 / 审批 / 文档召回）；`--skip-policy-llm` 仅跳过 Policy LLM 审查以缩短耗时，不影响工具调用判定
 
 ---
@@ -290,7 +291,26 @@ python -m evals.ragas_eval --only shopify-zh-troubleshooting --json
 
 语义与限制：护栏通过率只统计真正进入护栏的请求；工具成功率是运行时口径，不等于与标注答案比对的准确率；指标为单进程内存，多 worker 部署时每进程独立，跨实例聚合与持久化留给 Langfuse / Prometheus；延迟包含真实 LLM 调用，P95 会高于目标值。
 
-### 6.7 复现命令
+### 6.7 Langfuse 链路追踪（P6.4）
+
+接入点：`app/core/observability.py` 提供 `build_trace_config()`；`app/routers/chat.py` 与 `app/routers/approvals.py` 在构造 LangGraph 调用配置时把它合并进去；`app/main.py` 在进程退出前调用 `flush_tracing()`。`langfuse.langchain.CallbackHandler` 会自动为每次图执行生成 trace，并为节点与 LLM 调用生成 span（Token、延迟由回调从响应中采集，无需额外埋点）。
+
+关键设计：
+
+- **默认关闭**：`LANGFUSE_PUBLIC_KEY` 与 `LANGFUSE_SECRET_KEY` 任一为空时返回空 dict，不导入 SDK、不建客户端、不发请求，离线开发与单测零影响；
+- **惰性初始化**：首次真正追踪时才构造客户端，避免无 Key 环境在导入阶段就打印鉴权错误；
+- **显式传参**：客户端用 `settings` 中的配置显式构造，不依赖 SDK 读取环境变量——项目配置来自 `.env`，由 pydantic-settings 加载，并不会写入 `os.environ`；
+- **trace 对齐**：`X-Trace-ID` 规范化为 32 位小写十六进制后复用为 Langfuse trace_id（`uuid4().hex` 天然满足，带连字符的 UUID 去连字符），非规范值交回 SDK 生成，使响应头、JSON 日志与平台追踪三处可对齐；
+- **会话聚合**：`conversation_id` / `thread_id` 通过 `langfuse_session_id` 元数据传入，平台侧按会话串起多轮；
+- **失败不阻塞**：追踪上报在后台线程完成，`flush` 异常仅记 warning，不影响请求响应与进程退出。
+
+观测口径：trace 名称 `chat` / `approval_resume`，标签 `chat` / `approval`，元数据含 `platform`、`order_id`、审批决定等；同一会话的多轮对话在平台侧归入一个 session。
+
+启用方式：`.env` 中填 `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`，自建实例再改 `LANGFUSE_HOST`，`LANGFUSE_ENVIRONMENT` 用于区分 dev / prod。启用后启动日志会出现一行 `Langfuse 追踪已启用: host=... environment=...`。
+
+本地验证：以伪造 Key + 不可达 host 启动服务后，`POST /api/chat` 仍返回 200（追踪导出失败只影响平台侧数据，不进入主链路），说明可观测组件与业务链路已解耦。
+
+### 6.8 复现命令
 
 ```bash
 # 全量测试
@@ -309,9 +329,8 @@ python -m evals.ragas_eval --only shopify-zh-troubleshooting --json
 .venv/bin/python -m evals.ragas_eval --progress --workers 4
 ```
 
-### 6.8 当前局限
+### 6.9 当前局限
 
-- Langfuse 链路追踪尚未接入；
 - `faithfulness` 0.838 低于目标值，回答仍有片段外表述；
 - 真实 LLM 延迟偏高，且个别小语种请求会触发超时降级；
 - 审批金额阈值未做币种换算，跨币种退款可能误触发人工审批。

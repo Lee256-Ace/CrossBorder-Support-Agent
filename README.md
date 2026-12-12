@@ -129,6 +129,8 @@ graph TD
 > **Agent 实测基线（100 条仿真工单）：** 身份核验 100%、意图 100%、工具调用 100%、禁止工具违规 0%、审批判定 100%、RAG 文档召回 100%（34 条带标注），失败 0 条；平均耗时 22.1s、P95 50.4s。数据集覆盖 3 平台 × 5 意图 × 5 语言，20 个说明书片段全部被引用。复现：`python -m evals.agent_eval --progress --skip-policy-llm`。
 >
 > **Ragas 实测基线（34 条带 `expected_docs`）：** `context_recall` 1.000（34/34），`faithfulness` 0.838（29/34 有效，5 条判分超时记 NaN）。复现：`python -m evals.ragas_eval --progress --workers 4`（需 `uv sync --group eval`）。详细设计见 [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md) 第 6 节。
+>
+> **链路追踪：** 已接入 Langfuse（Trace / Token / Latency），在 `.env` 配置 `LANGFUSE_PUBLIC_KEY` 与 `LANGFUSE_SECRET_KEY` 后自动启用；任一为空则追踪整体降级为 no-op，离线开发与测试不受影响。
 
 为避免“凭感觉调 Prompt”，项目已落地 100 条跨平台仿真多语言工单数据集，并已接入 **Ragas** 补充 Context Recall / Faithfulness 生成侧指标：
 
@@ -163,7 +165,7 @@ CrossBorder-Support-Agent/
 ├── app/
 │   ├── adapters/               # 平台适配器（base / factory / Amazon·Shopify·Shopee Mock）
 │   ├── agents/                 # LangGraph 状态机（state / entry / router / tools / order_agent / rag_agent / synthesizer / human_approval / checkpoint / graph）
-│   ├── core/                   # 配置、数据库、LLM、日志、trace、统一错误处理
+│   ├── core/                   # 配置、数据库、LLM、日志、trace、指标、Langfuse 追踪、统一错误处理
 │   ├── guardrails/             # 正则规则 + Policy LLM 审查
 │   ├── models/                 # orders / approval_requests ORM
 │   ├── rag/                    # PDF 入库、Chroma、BM25、混合检索、LLM 重排、Query Rewrite
@@ -181,7 +183,7 @@ CrossBorder-Support-Agent/
 └── README.md
 ```
 
-> 目标态中的 `frontend/`（Streamlit 工作台）、Redis、Qdrant、Langfuse 尚未创建，分别归属 P6 / P7；Ragas 已接入，依赖位于 `eval` 依赖组。
+> 目标态中的 `frontend/`（Streamlit 工作台）、Redis、Qdrant 尚未创建，归属 P7；Ragas 依赖位于 `eval` 依赖组；Langfuse 已接入，未配置 Key 时自动降级为 no-op。
 
 ------
 
