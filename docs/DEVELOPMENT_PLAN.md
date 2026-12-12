@@ -25,7 +25,7 @@ graph LR
 | P3 | LangGraph 多 Agent 编排    | ✅ 核心完成（SSE 可选）    |
 | P4 | Agentic RAG             | ✅ 核心完成             |
 | P5 | 合规护栏与 Human-in-the-loop | ✅ 核心完成             |
-| P6 | 评估与可观测                  | 🔶 进行中（检索评估已完成，Ragas / Langfuse 待补） |
+| P6 | 评估与可观测                  | 🔶 进行中（检索 / Agent / Ragas 已完成，Langfuse 待补） |
 | P7 | 前端与部署                   | ⬜ 未开始             |
 
 > 状态口径：✅ 表示该阶段**验收标准已达成**，不代表清单全部完成；未勾选项均为主动顺延，已标注归属阶段。
@@ -181,7 +181,7 @@ graph LR
 
 ***
 
-## P6 · 评估与可观测 🔶（检索评估已完成，Ragas / Langfuse 待补）
+## P6 · 评估与可观测 🔶（检索 / Agent / Ragas 已完成，Langfuse 待补）
 
 > 指标定义、数据集 schema、评估脚本与复现命令见 [`docs/TECHNICAL_NOTES.md`](TECHNICAL_NOTES.md) 第 6 节。
 
@@ -191,10 +191,10 @@ graph LR
   - 真实 embedding 对比（DashScope `text-embedding-v4`）：`Recall@3=0.971`、`MRR@3=0.971`、`Recall@1=0.971`
   - 剩余失败用例：`en-fan-tilt`（倾倒保护未进入 Top-3）
   - 支持离线（EphemeralClient）与 `--live`（Chroma 服务）两种模式
-- [ ] 构建 100 条跨平台多语言仿真工单数据集（20 条种子已落地：`evals/agent_cases.json` + `evals/agent_cases.py`）
-- [ ] Ragas 评估脚本（Context Recall / Faithfulness）
+- [x] 构建 100 条跨平台多语言仿真工单数据集（`evals/agent_cases.json` + `evals/agent_cases.py`，100 条 / 9 个 Mock 订单 / 20 片段全覆盖）
+- [x] Ragas 评估脚本（Context Recall / Faithfulness）：`evals/ragas_eval.py`（34 条基线：Context Recall 1.000、Faithfulness 0.838）
 - [x] 运行时指标采集：P95 延迟 / 工具调用成功率 / 护栏通过率（`app/core/metrics.py` + `GET /api/metrics`）
-- [x] 工具调用准确率评估脚本：`evals/agent_eval.py`（20 条种子基线：意图 / 工具 / 审批 95%，禁止工具违规 0%，文档召回 100%；1 条马来语退货用例 LLM 超时）
+- [x] 工具调用准确率评估脚本：`evals/agent_eval.py`（100 条基线：核验 / 意图 / 工具 / 审批 100%，禁止工具违规 0%，文档召回 100%，失败 0 条）
   - 运行：`python -m evals.agent_eval --progress --skip-policy-llm`
   - `--skip-policy-llm` 只跳过 Policy LLM 审查以缩短耗时，不影响意图 / 工具 / 审批判定
 - [ ] Langfuse 接入（Trace / Token / Latency）
@@ -202,7 +202,7 @@ graph LR
 
 **验收标准**：输出 README 中五项指标的实测数值并与基线对比。
 
-> 现状：检索层已具备可重复的离线基线；其余指标依赖 Ragas / Langfuse 接入。
+> 现状：检索、Agent、Ragas 三类评估均已具备可重复基线；剩余可观测项依赖 Langfuse 接入。
 
 ***
 

@@ -255,7 +255,23 @@ python -m evals.agent_eval [--limit N] [--only id1,id2] [--progress] [--json] [-
 
 与 20 条基线（平均 18.8s、P95 40.8s）相比，扩容后各项准确率未下降。延迟上升主要来自 troubleshooting 用例占比提高，RAG 重排与回答生成多次触发超时，但都被「重排回退到混合检索顺序 / 片段摘录 / 诚实兜底」承接，没有转成用例失败。最慢的 5 条均为故障排查类（80.7s / 62.2s / 59.6s / 51.9s / 51.9s）。
 
-### 6.5 运行时指标（P6.2）
+### 6.5 Ragas 生成质量评估（P6.3）
+
+`evals/ragas_eval.py` 复用 100 条数据集中 34 条带 `expected_docs` 的用例：直接驱动生产节点 `rag_agent_node` 取真实 answer 与 contexts，再把 `expected_docs` 对应的片段文本拼成 ground truth 送入 Ragas。评估的是真实链路，不另写检索。
+
+- 指标：`context_recall`（检索片段是否覆盖参考事实）、`faithfulness`（回答是否只基于片段、无编造）。
+- API 路径：固定 `ragas==0.4.4`，使用 `ragas.metrics` + `LangchainLLMWrapper`；0.4.x 的 `collections` 新指标目前不被 `evaluate` 接受，升级前需重新验证。
+- 判分 LLM 独立配置 120s 超时 / 3 次重试，`RunConfig` 给 300s 窗口；`--workers` 默认 1，批量评估用 3–4。
+- 超时样本记 NaN 不参与均值；执行错误的样本剔除并单独报告；`expected_docs` 缺失不拉低指标，但会在汇总中列出。
+
+```bash
+python -m evals.ragas_eval --progress --workers 4
+python -m evals.ragas_eval --only shopify-zh-troubleshooting --json
+```
+
+基线（34 条全部跑完）：`context_recall` 1.000（34/34），`faithfulness` 0.838（29/34 有效，5 条判分超时记 NaN），执行错误 0，参考片段缺失 0。`faithfulness` 明显低于目标值 0.965，说明部分回答仍引入了片段外的表述，收紧引用约束是后续优化项。
+
+### 6.6 运行时指标（P6.2）
 
 采集点：`app/routers/chat.py`（请求耗时、状态、意图、护栏结果）、`app/agents/order_agent.py`（工具名与成功/失败）、`app/core/metrics.py`（线程安全内存聚合）、`app/routers/metrics.py`（`GET /api/metrics`）。
 
@@ -274,7 +290,7 @@ python -m evals.agent_eval [--limit N] [--only id1,id2] [--progress] [--json] [-
 
 语义与限制：护栏通过率只统计真正进入护栏的请求；工具成功率是运行时口径，不等于与标注答案比对的准确率；指标为单进程内存，多 worker 部署时每进程独立，跨实例聚合与持久化留给 Langfuse / Prometheus；延迟包含真实 LLM 调用，P95 会高于目标值。
 
-### 6.6 复现命令
+### 6.7 复现命令
 
 ```bash
 # 全量测试
@@ -288,12 +304,15 @@ python -m evals.agent_eval [--limit N] [--only id1,id2] [--progress] [--json] [-
 
 # 检索评估
 .venv/bin/python -m evals.retrieval_eval --json
+
+# Ragas 生成质量评估（需先 uv sync --group eval）
+.venv/bin/python -m evals.ragas_eval --progress --workers 4
 ```
 
-### 6.7 当前局限
+### 6.8 当前局限
 
-- 数据集仍为 20 条种子，尚未扩到 100 条；
-- Ragas（Context Recall / Faithfulness）与 Langfuse 尚未接入；
+- Langfuse 链路追踪尚未接入；
+- `faithfulness` 0.838 低于目标值，回答仍有片段外表述；
 - 真实 LLM 延迟偏高，且个别小语种请求会触发超时降级；
 - 审批金额阈值未做币种换算，跨币种退款可能误触发人工审批。
 
